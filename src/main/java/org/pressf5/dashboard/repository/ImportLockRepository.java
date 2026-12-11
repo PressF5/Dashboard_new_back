@@ -1,4 +1,3 @@
-
 package org.pressf5.dashboard.repository;
 
 import lombok.AllArgsConstructor;
