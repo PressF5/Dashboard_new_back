@@ -33,6 +33,7 @@ public class ImportBatchService {
                     result.put("message", batch.getMessage());
                     result.put("schools_read", batch.getSchoolsRead());
                     result.put("created_or_updated_msu", batch.getCreatedOrUpdatedMsu());
+                    result.put("spo_organizations_read", batch.getSpoOrganizationsRead());
                     return result;
                 })
                 .toList();

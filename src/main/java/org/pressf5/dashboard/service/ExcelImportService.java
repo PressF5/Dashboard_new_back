@@ -283,6 +283,7 @@ public class ExcelImportService {
                 batch.setMessage("Импорт завершён");
                 batch.setSchoolsRead(schoolCount);
                 batch.setCreatedOrUpdatedMsu(msuNames.size());
+                batch.setSpoOrganizationsRead(spoOrganizationCount);
 
                 importBatchRepository.save(batch);
 

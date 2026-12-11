@@ -17,3 +17,6 @@ databaseChangeLog:
 
   - include:
       file: db/changelog/006-snapshot-metric-definitions.sql
+
+  - include:
+      file: db/changelog/007-import-batch-spo-count.sql

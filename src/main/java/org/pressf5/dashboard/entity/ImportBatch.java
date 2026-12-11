@@ -1,4 +1,3 @@
-
 package org.pressf5.dashboard.entity;
 
 import jakarta.persistence.*;
@@ -44,5 +43,8 @@ public class ImportBatch {
 
     @Column(name = "created_or_updated_msu", nullable = false)
     private Integer createdOrUpdatedMsu = 0;
+
+    @Column(name = "spo_organizations_read", nullable = false)
+    private Integer spoOrganizationsRead = 0;
 }
 
