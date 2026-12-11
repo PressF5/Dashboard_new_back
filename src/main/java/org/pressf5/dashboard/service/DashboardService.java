@@ -1,10 +1,7 @@
 package org.pressf5.dashboard.service;
 
 import lombok.AllArgsConstructor;
-import org.pressf5.dashboard.entity.DashboardMetric;
-import org.pressf5.dashboard.entity.MsuStatistics;
-import org.pressf5.dashboard.entity.SchoolStatistics;
-import org.pressf5.dashboard.entity.StatisticsSnapshot;
+import org.pressf5.dashboard.entity.*;
 import org.pressf5.dashboard.repository.*;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -17,13 +14,21 @@ import java.util.*;
 @Transactional(readOnly = true)
 public class DashboardService {
 
+    private static final String REGION_TOTAL_NAME = "Итого по ДНР (Школы)";
+    private static final String SPO_TOTAL_NAME = "Итого по ДНР (СПО)";
+
+    private static final String SPO_JOURNAL_CATEGORY = "group_заполнение_журнала";
+    private static final String SPO_FOOD_CATEGORY = "group_питание";
+
     private final StatisticsSnapshotRepository statisticsSnapshotRepository;
     private final MsuRepository msuRepository;
     private final EducationalOrganizationRepository organizationRepository;
     private final SchoolStatisticsRepository schoolStatisticsRepository;
     private final MsuStatisticsRepository msuStatisticsRepository;
     private final DashboardMetricRepository dashboardMetricRepository;
-
+    private final RegionStatisticsRepository regionStatisticsRepository;
+    private final SpoOrganizationRepository spoOrganizationRepository;
+    private final SpoStatisticsRepository spoStatisticsRepository;
 
     public List<Map<String, Object>> getDates() {
         return statisticsSnapshotRepository.findAllByOrderBySnapshotDateDesc()
@@ -35,12 +40,15 @@ public class DashboardService {
     public List<Map<String, Object>> getMsu() {
         return msuRepository.findAllByOrderByNameAsc()
                 .stream()
-                .map(msu -> Map.<String, Object>of("id", msu.getId(), "name", msu.getName()))
+                .map(msu -> Map.<String, Object>of(
+                        "id", msu.getId(),
+                        "name", msu.getName()))
                 .toList();
     }
 
     public List<Map<String, Object>> getOrganizations(Long msuId) {
         var organizations = msuId == null ? organizationRepository.findAllByOrderByNameAsc() : organizationRepository.findAllByMsu_IdOrderByNameAsc(msuId);
+
         return organizations.stream()
                 .map(organization -> Map.<String, Object>of(
                         "id", organization.getId(),
@@ -49,109 +57,336 @@ public class DashboardService {
                 .toList();
     }
 
+    /**
+     * Школьная статистика:
+     * - без фильтров: региональный итог;
+     * - только МСУ: итог выбранного МСУ;
+     * - МСУ + ОО: статистика выбранной школы.
+     */
     public Map<String, Object> getStatistics(LocalDate requestedDate, Long msuId, Long organizationId) {
-        // Если дата не передана, используем последнюю загруженную
-        // Если статистики ещё нет, возвращаем пустой результат
-        StatisticsSnapshot snapshot;
+        Optional<StatisticsSnapshot> snapshotOptional = resolveSnapshot(requestedDate);
 
-        if (requestedDate == null) {
-            Optional<StatisticsSnapshot> latestSnapshot = statisticsSnapshotRepository.findTopByOrderBySnapshotDateDesc();
-            if (latestSnapshot.isEmpty()) {
-                return Map.of(
-                        "date", "",
-                        "scope", "empty",
-                        "metrics", List.of(),
-                        "message", "Нет загруженной статистики"
-                );
-            }
-            snapshot = latestSnapshot.get();
-        } else {
-            Optional<StatisticsSnapshot> requestedSnapshot = statisticsSnapshotRepository.findBySnapshotDate(requestedDate);
-            if (requestedSnapshot.isEmpty()) {
-                return Map.of(
-                        "date", requestedDate.toString(),
-                        "scope", "empty",
-                        "metrics", List.of(),
-                        "message", "Нет данных за выбранную дату"
-                );
-            }
-            snapshot = requestedSnapshot.get();
+        if (snapshotOptional.isEmpty()) {
+            return emptyResponse(
+                    requestedDate == null ? "" : requestedDate.toString(), "empty",
+                    requestedDate == null
+                            ? "Нет загруженной статистики"
+                            : "Нет данных за выбранную дату"
+            );
         }
+
+        StatisticsSnapshot snapshot = snapshotOptional.get();
 
         String title;
         String scope;
         Map<String, Object> values;
 
-        // Приоритет у выбранной ОО
         if (organizationId != null) {
             Optional<SchoolStatistics> statistics =
                     schoolStatisticsRepository.findBySnapshot_IdAndOrganization_Id(snapshot.getId(), organizationId);
+
             if (statistics.isEmpty()) {
-                return Map.of(
-                        "date", snapshot.getSnapshotDate().toString(),
-                        "scope", "organization",
-                        "metrics", List.of(),
-                        "message", "Нет данных для выбранной ОО за эту дату"
-                );
+                return emptyResponse(snapshot.getSnapshotDate().toString(), "organization", "Нет данных для выбранной ОО за эту дату");
             }
 
             SchoolStatistics schoolStatistics = statistics.get();
+
             title = schoolStatistics.getOrganization().getName();
             values = schoolStatistics.getMetrics();
             scope = "organization";
+
         } else if (msuId != null) {
-            Optional<MsuStatistics> statistics =
-                    msuStatisticsRepository.findBySnapshot_IdAndMsu_Id(snapshot.getId(), msuId);
+            Optional<MsuStatistics> statistics = msuStatisticsRepository.findBySnapshot_IdAndMsu_Id(snapshot.getId(), msuId);
+
             if (statistics.isEmpty()) {
-                return Map.of(
-                        "date", snapshot.getSnapshotDate().toString(),
-                        "scope", "msu",
-                        "metrics", List.of(),
-                        "message", "Нет данных для выбранного МСУ за эту дату"
-                );
+                return emptyResponse(snapshot.getSnapshotDate().toString(), "msu", "Нет данных для выбранного МСУ за эту дату");
             }
 
             MsuStatistics msuStatistics = statistics.get();
+
             title = msuStatistics.getMsu().getName();
             values = msuStatistics.getMetrics();
             scope = "msu";
+
         } else {
-            return Map.of(
-                    "date", snapshot.getSnapshotDate().toString(),
-                    "scope", "region",
-                    "metrics", List.of(),
-                    "message", "Выберите МСУ или ОО для просмотра статистики"
+            Optional<RegionStatistics> statistics = regionStatisticsRepository.findBySnapshot_Id(snapshot.getId());
+
+            if (statistics.isEmpty()) {
+                return emptyResponse(snapshot.getSnapshotDate().toString(), "region", "Региональный итог отсутствует за выбранную дату");
+            }
+
+            RegionStatistics regionStatistics = statistics.get();
+
+            title = REGION_TOTAL_NAME;
+            values = regionStatistics.getMetrics();
+            scope = "region";
+        }
+
+        List<DashboardMetric> definitions = dashboardMetricRepository.findAllByOrderByMetricOrderAsc();
+
+        List<Map<String, Object>> metrics = definitions.stream()
+                .map(definition -> toMetricResponse(
+                        definition.getMetricKey(),
+                        definition.getLabel(),
+                        definition.getMetricOrder(),
+                        definition.getCategoryKey(),
+                        definition.getCategoryLabel(),
+                        definition.getUnit(),
+                        definition.isPercentage(),
+                        values
+                ))
+                .toList();
+
+        Map<String, Object> response = new LinkedHashMap<>();
+
+        response.put("date", snapshot.getSnapshotDate().toString());
+        response.put("scope", scope);
+        response.put("title", title);
+        response.put("metrics", metrics);
+
+        return response;
+    }
+
+    /**
+     * Список организаций СПО.
+     * Итог по ДНР всегда находится первым.
+     */
+    public List<Map<String, Object>> getSpoOrganizations() {
+        List<SpoOrganization> organizations = new ArrayList<>(spoOrganizationRepository.findAllByOrderByNameAsc());
+
+        organizations.sort(Comparator.comparing((SpoOrganization organization) ->
+                                !organization.getName().equalsIgnoreCase(SPO_TOTAL_NAME))
+                        .thenComparing(SpoOrganization::getName, String.CASE_INSENSITIVE_ORDER)
+        );
+
+        return organizations.stream()
+                .map(organization -> Map.<String, Object>of(
+                        "id", organization.getId(),
+                        "name", organization.getName(),
+                        "total", organization.getName().equalsIgnoreCase(SPO_TOTAL_NAME)))
+                .toList();
+    }
+
+    /**
+     * Статистика СПО.
+     *
+     * Если organizationId не передан,
+     * возвращается итог по ДНР.
+     */
+    public Map<String, Object> getSpoStatistics(LocalDate requestedDate, Long organizationId) {
+        Optional<StatisticsSnapshot> snapshotOptional = resolveSnapshot(requestedDate);
+
+        if (snapshotOptional.isEmpty()) {
+            return emptyResponse(requestedDate == null ? "" : requestedDate.toString(), "empty",
+                    requestedDate == null
+                            ? "Нет загруженной статистики"
+                            : "Нет данных за выбранную дату"
             );
         }
 
-        // Получаем определения показателей из справочника
-        List<DashboardMetric> definitions = dashboardMetricRepository.findAllByOrderByMetricOrderAsc();
-        List<Map<String, Object>> metrics = new ArrayList<>();
+        StatisticsSnapshot snapshot = snapshotOptional.get();
 
-        for (DashboardMetric definition : definitions) {
-            Map<String, Object> metric = new LinkedHashMap<>();
+        Optional<SpoOrganization> organizationOptional;
 
-            String key = definition.getMetricKey();
-            Object value = values.get(key);
-
-            metric.put("key", key);
-            metric.put("label", definition.getLabel());
-            metric.put("order", definition.getMetricOrder());
-            metric.put("categoryKey", definition.getCategoryKey());
-            metric.put("categoryLabel", definition.getCategoryLabel());
-            metric.put("unit", definition.getUnit());
-            metric.put("percentage", definition.isPercentage());
-            metric.put("value", value);
-            metric.put("hasData", value != null);
-
-            metrics.add(metric);
+        if (organizationId == null) {
+            organizationOptional = spoOrganizationRepository.findByNameIgnoreCase(SPO_TOTAL_NAME);
+        } else {
+            organizationOptional = spoOrganizationRepository.findById(organizationId);
         }
 
-        return Map.of(
-                "date", snapshot.getSnapshotDate().toString(),
-                "scope", scope,
-                "title", title,
-                "metrics", metrics
+        if (organizationOptional.isEmpty()) {
+            return emptyResponse(snapshot.getSnapshotDate().toString(),
+                    "spo",
+                    organizationId == null
+                            ? "Не найден региональный итог СПО"
+                            : "Не найдена выбранная организация СПО"
+            );
+        }
+
+        SpoOrganization organization = organizationOptional.get();
+
+        Optional<SpoStatistics> statisticsOptional = spoStatisticsRepository.findBySnapshot_IdAndOrganization_Id(
+                        snapshot.getId(),
+                        organization.getId());
+
+        if (statisticsOptional.isEmpty()) {
+            return emptyResponse(snapshot.getSnapshotDate().toString(),
+                    "spo",
+                    "Нет данных для выбранной организации СПО за эту дату");
+        }
+
+        Map<String, Object> values = statisticsOptional.get().getMetrics();
+
+        List<Map<String, Object>> metrics = getSpoMetricDefinitions()
+                .stream()
+                .map(definition -> toMetricResponse(
+                        definition.key(),
+                        definition.label(),
+                        definition.order(),
+                        definition.categoryKey(),
+                        definition.categoryLabel(),
+                        definition.unit(),
+                        definition.percentage(),
+                        values
+                ))
+                .toList();
+
+        Map<String, Object> response = new LinkedHashMap<>();
+
+        response.put("date", snapshot.getSnapshotDate().toString());
+        response.put("scope", "spo");
+        response.put("title", organization.getName());
+        response.put("organizationId", organization.getId());
+        response.put("total", organization.getName().equalsIgnoreCase(SPO_TOTAL_NAME));
+        response.put("metrics", metrics);
+
+        return response;
+    }
+
+    private Optional<StatisticsSnapshot> resolveSnapshot(LocalDate requestedDate) {
+        if (requestedDate == null) {
+            return statisticsSnapshotRepository.findTopByOrderBySnapshotDateDesc();
+        }
+
+        return statisticsSnapshotRepository.findBySnapshotDate(requestedDate);
+    }
+
+    private Map<String, Object> toMetricResponse(
+            String key,
+            String label,
+            Integer order,
+            String categoryKey,
+            String categoryLabel,
+            String unit,
+            boolean percentage,
+            Map<String, Object> values
+    ) {
+        Object value = values.get(key);
+
+        Map<String, Object> metric = new LinkedHashMap<>();
+
+        metric.put("key", key);
+        metric.put("label", label);
+        metric.put("order", order);
+        metric.put("categoryKey", categoryKey);
+        metric.put("categoryLabel", categoryLabel);
+        metric.put("unit", unit);
+        metric.put("percentage", percentage);
+        metric.put("value", value);
+        metric.put("hasData", value != null);
+
+        return metric;
+    }
+
+    private List<SpoMetricDefinition> getSpoMetricDefinitions() {
+        return List.of(
+                new SpoMetricDefinition(
+                        "spo_metric_1",
+                        "Наличие расписания",
+                        1,
+                        SPO_JOURNAL_CATEGORY,
+                        "Заполнение журнала",
+                        null,
+                        false
+                ),
+                new SpoMetricDefinition(
+                        "spo_metric_2",
+                        "Ведение планирования",
+                        2,
+                        SPO_JOURNAL_CATEGORY,
+                        "Заполнение журнала",
+                        null,
+                        false
+                ),
+                new SpoMetricDefinition(
+                        "spo_metric_3",
+                        "Ведение журнала",
+                        3,
+                        SPO_JOURNAL_CATEGORY,
+                        "Заполнение журнала",
+                        null,
+                        false
+                ),
+                new SpoMetricDefinition(
+                        "spo_metric_4",
+                        "Оценки за работу на уроке",
+                        4,
+                        SPO_JOURNAL_CATEGORY,
+                        "Заполнение журнала",
+                        null,
+                        false
+                ),
+                new SpoMetricDefinition(
+                        "spo_metric_5",
+                        "Классов",
+                        5,
+                        SPO_FOOD_CATEGORY,
+                        "Питание",
+                        null,
+                        false
+                ),
+                new SpoMetricDefinition(
+                        "spo_metric_6",
+                        "Всего обучающихся с питанием",
+                        6,
+                        SPO_FOOD_CATEGORY,
+                        "Питание",
+                        null,
+                        false
+                ),
+                new SpoMetricDefinition(
+                        "spo_metric_7",
+                        "Охвачено детей питанием",
+                        7,
+                        SPO_FOOD_CATEGORY,
+                        "Питание",
+                        null,
+                        false
+                ),
+                new SpoMetricDefinition(
+                        "spo_metric_8",
+                        "%",
+                        8,
+                        SPO_FOOD_CATEGORY,
+                        "Питание",
+                        "%",
+                        true
+                ),
+                new SpoMetricDefinition(
+                        "spo_metric_9",
+                        "Нет данных",
+                        9,
+                        SPO_FOOD_CATEGORY,
+                        "Питание",
+                        null,
+                        false
+                )
         );
+    }
+
+    private Map<String, Object> emptyResponse(
+            String date,
+            String scope,
+            String message
+    ) {
+        Map<String, Object> response = new LinkedHashMap<>();
+
+        response.put("date", date);
+        response.put("scope", scope);
+        response.put("metrics", List.of());
+        response.put("message", message);
+
+        return response;
+    }
+
+    private record SpoMetricDefinition(
+            String key,
+            String label,
+            Integer order,
+            String categoryKey,
+            String categoryLabel,
+            String unit,
+            boolean percentage
+    ) {
     }
 }

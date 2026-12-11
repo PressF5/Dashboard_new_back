@@ -102,4 +102,15 @@ public class ApiController {
     public Map<String, String> health() {
         return Map.of("status", "UP");
     }
+
+
+    @GetMapping("/spo/organizations")
+    public Object spoOrganizations() {
+        return dashboardService.getSpoOrganizations();
+    }
+
+    @GetMapping("/spo/statistics")
+    public Object spoStatistics(@RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date, @RequestParam(required = false) Long organizationId) {
+        return dashboardService.getSpoStatistics(date, organizationId);
+    }
 }

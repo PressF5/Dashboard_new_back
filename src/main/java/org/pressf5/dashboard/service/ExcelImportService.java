@@ -2,6 +2,7 @@ package org.pressf5.dashboard.service;
 
 import lombok.AllArgsConstructor;
 import org.apache.poi.ss.usermodel.*;
+import org.apache.poi.ss.util.CellRangeAddress;
 import org.pressf5.dashboard.entity.*;
 import org.pressf5.dashboard.repository.*;
 import org.pressf5.dashboard.status.ImportStatus;
@@ -114,17 +115,10 @@ public class ExcelImportService {
                     throw new IllegalArgumentException("На листе «СПО» не найдены показатели.");
                 }
 
-                Row spoTotalRow = findRowByFirstCell(
-                        spoSheet,
-                        SPO_TOTAL_NAME,
-                        evaluator
-                );
+                Row spoTotalRow = findRowByFirstCell(spoSheet, SPO_TOTAL_NAME, evaluator);
 
                 if (spoTotalRow == null) {
-                    throw new IllegalArgumentException(
-                            "Не найдена строка «" + SPO_TOTAL_NAME
-                                    + "» на листе «СПО»."
-                    );
+                    throw new IllegalArgumentException("Не найдена строка «" + SPO_TOTAL_NAME + "» на листе «СПО».");
                 }
 
                 /*
@@ -141,9 +135,7 @@ public class ExcelImportService {
                 /*
                  * 5. Создаём или обновляем снимок статистики.
                  */
-                StatisticsSnapshot snapshot = statisticsSnapshotRepository
-                        .findBySnapshotDate(snapshotDate)
-                        .orElseGet(StatisticsSnapshot::new);
+                StatisticsSnapshot snapshot = statisticsSnapshotRepository.findBySnapshotDate(snapshotDate).orElseGet(StatisticsSnapshot::new);
 
                 snapshot.setSnapshotDate(snapshotDate);
                 snapshot.setSourceImport(batch);
@@ -159,71 +151,47 @@ public class ExcelImportService {
                 /*
                  * 7. Сохраняем региональный итог школ.
                  */
-                regionStatisticsRepository.save(
-                        new RegionStatistics(snapshot, regionMetrics)
-                );
+                regionStatisticsRepository.save(new RegionStatistics(snapshot, regionMetrics));
 
                 /*
                  * 8. Сохраняем итог СПО.
                  */
                 List<SpoStatistics> spoStatisticsList = new ArrayList<>();
 
-                SpoOrganization spoTotalOrganization =
-                        ensureSpoOrganization(SPO_TOTAL_NAME);
+                SpoOrganization spoTotalOrganization = ensureSpoOrganization(SPO_TOTAL_NAME);
 
                 spoStatisticsList.add(
-                        new SpoStatistics(
-                                snapshot,
-                                spoTotalOrganization,
-                                readMetrics(spoTotalRow, spoMetrics, evaluator)
-                        )
-                );
+                        new SpoStatistics(snapshot, spoTotalOrganization, readMetrics(spoTotalRow, spoMetrics, evaluator)));
 
                 /*
                  * 9. Сохраняем отдельные организации СПО.
                  */
                 int spoOrganizationCount = 0;
 
-                for (
-                        int rowIndex = 3;
-                        rowIndex <= spoSheet.getLastRowNum();
-                        rowIndex++
-                ) {
+                for (int rowIndex = 3; rowIndex <= spoSheet.getLastRowNum(); rowIndex++) {
                     Row row = spoSheet.getRow(rowIndex);
 
                     if (row == null) {
                         continue;
                     }
 
-                    String organizationName = cellText(
-                            row.getCell(0),
-                            evaluator
-                    ).trim();
+                    String organizationName = cellText(row.getCell(0), evaluator).trim();
 
-                    if (
-                            organizationName.isBlank()
+                    if (organizationName.isBlank()
                                     || organizationName.equalsIgnoreCase("Школа")
-                                    || organizationName.equalsIgnoreCase(SPO_TOTAL_NAME)
-                    ) {
+                                    || organizationName.equalsIgnoreCase(SPO_TOTAL_NAME)) {
                         continue;
                     }
 
-                    Map<String, Object> values = readMetrics(
-                            row,
-                            spoMetrics,
-                            evaluator
-                    );
+                    Map<String, Object> values = readMetrics(row, spoMetrics, evaluator);
 
                     if (values.values().stream().allMatch(Objects::isNull)) {
                         continue;
                     }
 
-                    SpoOrganization organization =
-                            ensureSpoOrganization(organizationName);
+                    SpoOrganization organization = ensureSpoOrganization(organizationName);
 
-                    spoStatisticsList.add(
-                            new SpoStatistics(snapshot, organization, values)
-                    );
+                    spoStatisticsList.add(new SpoStatistics(snapshot, organization, values));
 
                     spoOrganizationCount++;
                 }
@@ -235,27 +203,19 @@ public class ExcelImportService {
 
                 Set<String> msuNames = new LinkedHashSet<>();
 
-                List<SchoolStatistics> schoolStatisticsList =
-                        new ArrayList<>();
+                List<SchoolStatistics> schoolStatisticsList = new ArrayList<>();
 
-                List<MsuStatistics> msuStatisticsList =
-                        new ArrayList<>();
+                List<MsuStatistics> msuStatisticsList = new ArrayList<>();
 
-                for (
-                        int sheetIndex = 0;
-                        sheetIndex < workbook.getNumberOfSheets();
-                        sheetIndex++
-                ) {
+                for (int sheetIndex = 0; sheetIndex < workbook.getNumberOfSheets(); sheetIndex++) {
                     Sheet sheet = workbook.getSheetAt(sheetIndex);
 
                     String msuName = sheet.getSheetName().trim();
 
-                    if (
-                            msuName.equalsIgnoreCase(GENERAL_SHEET)
+                    if (msuName.equalsIgnoreCase(GENERAL_SHEET)
                                     || msuName.equalsIgnoreCase(SPO_SHEET)
                                     || msuName.equalsIgnoreCase(HIGHLIGHT_SHEET)
-                                    || sheet.getLastRowNum() < 2
-                    ) {
+                                    || sheet.getLastRowNum() < 2) {
                         continue;
                     }
 
@@ -268,74 +228,44 @@ public class ExcelImportService {
                     Row aggregate = sheet.getRow(2);
 
                     if (aggregate != null) {
-                        msuStatisticsList.add(
-                                new MsuStatistics(
-                                        snapshot,
-                                        msu,
-                                        readMetrics(
-                                                aggregate,
-                                                schoolMetrics,
-                                                evaluator
-                                        )
-                                )
-                        );
+                        msuStatisticsList.add(new MsuStatistics(snapshot, msu,
+                                        readMetrics(aggregate, schoolMetrics, evaluator)));
                     }
 
                     /*
                      * Строки с 4-й Excel — отдельные школы.
                      */
-                    for (
-                            int rowIndex = 3;
-                            rowIndex <= sheet.getLastRowNum();
-                            rowIndex++
-                    ) {
+                    for (int rowIndex = 3; rowIndex <= sheet.getLastRowNum(); rowIndex++) {
                         Row row = sheet.getRow(rowIndex);
 
                         if (row == null) {
                             continue;
                         }
 
-                        String organizationName = cellText(
-                                row.getCell(0),
-                                evaluator
-                        ).trim();
+                        String organizationName = cellText(row.getCell(0), evaluator).trim();
 
-                        if (
-                                organizationName.isBlank()
-                                        || organizationName.equalsIgnoreCase("Школа")
-                        ) {
+                        if (organizationName.isBlank()
+                                        || organizationName.equalsIgnoreCase("Школа")) {
                             continue;
                         }
 
-                        Map<String, Object> values = readMetrics(
-                                row,
-                                schoolMetrics,
-                                evaluator
-                        );
+                        Map<String, Object> values = readMetrics(row, schoolMetrics, evaluator);
 
                         if (values.values().stream().allMatch(Objects::isNull)) {
                             continue;
                         }
 
-                        EducationalOrganization organization =
-                                ensureOrganization(msu, organizationName);
+                        EducationalOrganization organization = ensureOrganization(msu, organizationName);
 
                         schoolStatisticsList.add(
-                                new SchoolStatistics(
-                                        snapshot,
-                                        organization,
-                                        values
-                                )
-                        );
+                                new SchoolStatistics(snapshot, organization, values));
 
                         schoolCount++;
                     }
                 }
 
                 if (msuNames.isEmpty()) {
-                    throw new IllegalArgumentException(
-                            "Не найдены листы МСУ в книге."
-                    );
+                    throw new IllegalArgumentException("Не найдены листы МСУ в книге.");
                 }
 
                 /*
@@ -373,14 +303,8 @@ public class ExcelImportService {
             }
 
             throw new IllegalArgumentException(
-                    "Не удалось обработать Excel: "
-                            + (
-                            ex.getMessage() == null
-                                    ? "ошибка чтения файла"
-                                    : ex.getMessage()
-                    ),
-                    ex
-            );
+                    "Не удалось обработать Excel: " + (
+                            ex.getMessage() == null ? "ошибка чтения файла" : ex.getMessage()), ex);
         } finally {
             if (temp != null) {
                 try {
@@ -394,33 +318,25 @@ public class ExcelImportService {
 
     private void validateGeneralSheet(Sheet sheet) {
         if (sheet == null) {
-            throw new IllegalArgumentException(
-                    "В книге отсутствует лист «Общее»."
-            );
+            throw new IllegalArgumentException("В книге отсутствует лист «Общее».");
         }
 
         Row headers = sheet.getRow(1);
 
         if (headers == null || headers.getLastCellNum() < 2) {
-            throw new IllegalArgumentException(
-                    "Не найдена строка заголовков на листе «Общее»."
-            );
+            throw new IllegalArgumentException("Не найдена строка заголовков на листе «Общее».");
         }
     }
 
     private void validateSpoSheet(Sheet sheet) {
         if (sheet == null) {
-            throw new IllegalArgumentException(
-                    "В книге отсутствует лист «СПО»."
-            );
+            throw new IllegalArgumentException("В книге отсутствует лист «СПО».");
         }
 
         Row headers = sheet.getRow(1);
 
         if (headers == null || headers.getLastCellNum() < 2) {
-            throw new IllegalArgumentException(
-                    "Не найдена строка заголовков на листе «СПО»."
-            );
+            throw new IllegalArgumentException("Не найдена строка заголовков на листе «СПО».");
         }
     }
 
@@ -439,53 +355,32 @@ public class ExcelImportService {
         spoStatisticsRepository.flush();
     }
 
-    private List<Metric> buildMetrics(
-            Row headersRow,
-            Sheet sheet,
-            String keyPrefix
-    ) {
+    private List<Metric> buildMetrics(Row headersRow, Sheet sheet, String keyPrefix) {
         List<Metric> result = new ArrayList<>();
 
         Row groupsRow = sheet.getRow(0);
 
         String currentGroup = "Показатели";
 
-        for (
-                int column = 1;
-                column < headersRow.getLastCellNum();
-                column++
-        ) {
-            String label = cellText(
-                    headersRow.getCell(column),
-                    null
-            ).trim();
+        for (int column = 1; column < headersRow.getLastCellNum(); column++) {
+            String label = cellText(headersRow.getCell(column), null).trim();
 
             if (label.isBlank()) {
                 continue;
             }
 
-            String group = groupsRow == null
-                    ? ""
-                    : cellText(groupsRow.getCell(column), null).trim();
+            String group = groupsRow == null ? "" : cellText(groupsRow.getCell(column), null).trim();
 
             /*
              * Учитываем объединённые ячейки заголовков.
              */
             if (group.isBlank() && groupsRow != null) {
-                for (
-                        org.apache.poi.ss.util.CellRangeAddress range
-                        : sheet.getMergedRegions()
-                ) {
-                    if (
-                            range.getFirstRow() <= 0
+                for (CellRangeAddress range : sheet.getMergedRegions()) {
+                    if (range.getFirstRow() <= 0
                                     && range.getLastRow() >= 0
                                     && range.getFirstColumn() <= column
-                                    && range.getLastColumn() >= column
-                    ) {
-                        group = cellText(
-                                groupsRow.getCell(range.getFirstColumn()),
-                                null
-                        ).trim();
+                                    && range.getLastColumn() >= column) {
+                        group = cellText(groupsRow.getCell(range.getFirstColumn()), null).trim();
 
                         break;
                     }
@@ -502,21 +397,9 @@ public class ExcelImportService {
                     .replaceAll("[^\\p{L}\\p{N}]+", "_")
                     .replaceAll("^_+|_+$", "");
 
-            boolean percentage =
-                    label.contains("%")
-                            || label.toLowerCase(Locale.ROOT).contains("процент");
+            boolean percentage = label.contains("%") || label.toLowerCase(Locale.ROOT).contains("процент");
 
-            result.add(
-                    new Metric(
-                            keyPrefix + column,
-                            label,
-                            column,
-                            categoryKey,
-                            currentGroup,
-                            percentage ? "%" : null,
-                            percentage
-                    )
-            );
+            result.add(new Metric(keyPrefix + column, label, column, categoryKey, currentGroup, percentage ? "%" : null, percentage));
         }
 
         return result;
@@ -531,39 +414,27 @@ public class ExcelImportService {
                         metric.category(),
                         metric.categoryLabel(),
                         metric.unit(),
-                        metric.percentage()
-                ))
+                        metric.percentage()))
                 .toList();
 
         dashboardMetricRepository.saveAll(definitions);
     }
 
-    private Map<String, Object> readMetrics(
-            Row row,
-            List<Metric> metrics,
-            FormulaEvaluator evaluator
-    ) {
+    private Map<String, Object> readMetrics(Row row, List<Metric> metrics, FormulaEvaluator evaluator) {
         Map<String, Object> result = new LinkedHashMap<>();
 
         for (Metric metric : metrics) {
-            Cell cell = row.getCell(
-                    metric.column(),
-                    Row.MissingCellPolicy.RETURN_BLANK_AS_NULL
-            );
+            Cell cell = row.getCell(metric.column(), Row.MissingCellPolicy.RETURN_BLANK_AS_NULL);
 
             Object value = value(cell, evaluator);
 
-            String format = cell == null
-                    ? ""
-                    : cell.getCellStyle().getDataFormatString();
+            String format = cell == null ? "" : cell.getCellStyle().getDataFormatString();
 
-            if (
-                    metric.percentage()
+            if (metric.percentage()
                             && value instanceof Number number
                             && format.contains("%")
                             && number.doubleValue() >= 0
-                            && number.doubleValue() <= 1
-            ) {
+                            && number.doubleValue() <= 1) {
                 value = number.doubleValue() * 100.0;
             }
 
@@ -573,26 +444,15 @@ public class ExcelImportService {
         return result;
     }
 
-    private Row findRowByFirstCell(
-            Sheet sheet,
-            String expectedName,
-            FormulaEvaluator evaluator
-    ) {
-        for (
-                int rowIndex = 0;
-                rowIndex <= sheet.getLastRowNum();
-                rowIndex++
-        ) {
+    private Row findRowByFirstCell(Sheet sheet, String expectedName, FormulaEvaluator evaluator) {
+        for (int rowIndex = 0; rowIndex <= sheet.getLastRowNum(); rowIndex++) {
             Row row = sheet.getRow(rowIndex);
 
             if (row == null) {
                 continue;
             }
 
-            String actualName = cellText(
-                    row.getCell(0),
-                    evaluator
-            ).trim();
+            String actualName = cellText(row.getCell(0), evaluator).trim();
 
             if (actualName.equalsIgnoreCase(expectedName)) {
                 return row;
@@ -632,15 +492,9 @@ public class ExcelImportService {
         };
     }
 
-    private String cellText(
-            Cell cell,
-            FormulaEvaluator evaluator
-    ) {
+    private String cellText(Cell cell, FormulaEvaluator evaluator) {
         Object value = value(cell, evaluator);
-
-        return value == null
-                ? ""
-                : String.valueOf(value);
+        return value == null ? "" : String.valueOf(value);
     }
 
     private String clean(String value) {
@@ -667,15 +521,11 @@ public class ExcelImportService {
                 });
     }
 
-    private EducationalOrganization ensureOrganization(
-            Msu msu,
-            String name
-    ) {
+    private EducationalOrganization ensureOrganization(Msu msu, String name) {
         return organizationRepository
                 .findByMsu_IdAndName(msu.getId(), name)
                 .orElseGet(() -> {
-                    EducationalOrganization organization =
-                            new EducationalOrganization();
+                    EducationalOrganization organization = new EducationalOrganization();
 
                     organization.setMsu(msu);
                     organization.setName(name);
