@@ -82,11 +82,17 @@ public class DashboardService {
         Map<String, Object> values;
 
         if (organizationId != null) {
-            Optional<SchoolStatistics> statistics =
-                    schoolStatisticsRepository.findBySnapshot_IdAndOrganization_Id(snapshot.getId(), organizationId);
+            Optional<SchoolStatistics> statistics;
+
+            if (msuId != null) {
+                statistics = schoolStatisticsRepository
+                        .findBySnapshot_IdAndOrganization_IdAndOrganization_Msu_Id(snapshot.getId(), organizationId, msuId);
+            } else {
+                statistics = schoolStatisticsRepository.findBySnapshot_IdAndOrganization_Id(snapshot.getId(), organizationId);
+            }
 
             if (statistics.isEmpty()) {
-                return emptyResponse(snapshot.getSnapshotDate().toString(), "organization", "Нет данных для выбранной ОО за эту дату");
+                return emptyResponse(snapshot.getSnapshotDate().toString(), "organization", "Нет данных для выбранной ОО за эту дату или ОО не относится к выбранному МСУ");
             }
 
             SchoolStatistics schoolStatistics = statistics.get();

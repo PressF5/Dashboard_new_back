@@ -14,4 +14,6 @@ public interface SchoolStatisticsRepository extends JpaRepository<SchoolStatisti
     List<SchoolStatistics> findAllBySnapshot_IdAndOrganization_Msu_Id(Long snapshotId, Long msuId);
     void deleteAllBySnapshot_Id(Long snapshotId);
     Optional<SchoolStatistics> findBySnapshot_IdAndOrganization_Id(Long snapshotId, Long organizationId);
+    Optional<SchoolStatistics> findBySnapshot_IdAndOrganization_IdAndOrganization_Msu_Id(Long snapshotId, Long organizationId, Long msuId);
+
 }
