@@ -8,8 +8,7 @@ import java.util.List;
 import java.util.Optional;
 
 @Repository
-public interface SpoStatisticsRepository
-        extends JpaRepository<SpoStatistics, Long> {
+public interface SpoStatisticsRepository extends JpaRepository<SpoStatistics, Long> {
 
     List<SpoStatistics> findAllBySnapshot_Id(Long snapshotId);
 
