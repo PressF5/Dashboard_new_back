@@ -17,13 +17,10 @@ public class DashboardService {
     private static final String REGION_TOTAL_NAME = "Итого по ДНР (Школы)";
     private static final String SPO_TOTAL_NAME = "Итого по ДНР (СПО)";
 
-    private static final String SPO_JOURNAL_CATEGORY = "group_заполнение_журнала";
-    private static final String SPO_FOOD_CATEGORY = "group_питание";
-
     private final StatisticsSnapshotRepository statisticsSnapshotRepository;
     private final SchoolStatisticsRepository schoolStatisticsRepository;
     private final MsuStatisticsRepository msuStatisticsRepository;
-    private final DashboardMetricRepository dashboardMetricRepository;
+    private final SnapshotMetricDefinitionRepository snapshotMetricDefinitionRepository;
     private final RegionStatisticsRepository regionStatisticsRepository;
     private final SpoOrganizationRepository spoOrganizationRepository;
     private final SpoStatisticsRepository spoStatisticsRepository;
@@ -158,8 +155,8 @@ public class DashboardService {
             scope = "region";
         }
 
-        List<DashboardMetric> definitions =
-                dashboardMetricRepository.findAllByMetricKeyStartingWithOrderByMetricOrderAsc("metric_");
+        List<SnapshotMetricDefinition> definitions = snapshotMetricDefinitionRepository
+                        .findAllBySnapshot_IdAndMetricKeyStartingWithOrderByMetricOrderAsc(snapshot.getId(), "metric_");
 
         List<Map<String, Object>> metrics = definitions.stream()
                 .map(definition -> toMetricResponse(
@@ -328,92 +325,6 @@ public class DashboardService {
         return metric;
     }
 
-    private List<SpoMetricDefinition> getSpoMetricDefinitions() {
-        return List.of(
-                new SpoMetricDefinition(
-                        "spo_metric_1",
-                        "Наличие расписания",
-                        1,
-                        SPO_JOURNAL_CATEGORY,
-                        "Заполнение журнала",
-                        null,
-                        false
-                ),
-                new SpoMetricDefinition(
-                        "spo_metric_2",
-                        "Ведение планирования",
-                        2,
-                        SPO_JOURNAL_CATEGORY,
-                        "Заполнение журнала",
-                        null,
-                        false
-                ),
-                new SpoMetricDefinition(
-                        "spo_metric_3",
-                        "Ведение журнала",
-                        3,
-                        SPO_JOURNAL_CATEGORY,
-                        "Заполнение журнала",
-                        null,
-                        false
-                ),
-                new SpoMetricDefinition(
-                        "spo_metric_4",
-                        "Оценки за работу на уроке",
-                        4,
-                        SPO_JOURNAL_CATEGORY,
-                        "Заполнение журнала",
-                        null,
-                        false
-                ),
-                new SpoMetricDefinition(
-                        "spo_metric_5",
-                        "Классов",
-                        5,
-                        SPO_FOOD_CATEGORY,
-                        "Питание",
-                        null,
-                        false
-                ),
-                new SpoMetricDefinition(
-                        "spo_metric_6",
-                        "Всего обучающихся с питанием",
-                        6,
-                        SPO_FOOD_CATEGORY,
-                        "Питание",
-                        null,
-                        false
-                ),
-                new SpoMetricDefinition(
-                        "spo_metric_7",
-                        "Охвачено детей питанием",
-                        7,
-                        SPO_FOOD_CATEGORY,
-                        "Питание",
-                        null,
-                        false
-                ),
-                new SpoMetricDefinition(
-                        "spo_metric_8",
-                        "%",
-                        8,
-                        SPO_FOOD_CATEGORY,
-                        "Питание",
-                        "%",
-                        true
-                ),
-                new SpoMetricDefinition(
-                        "spo_metric_9",
-                        "Нет данных",
-                        9,
-                        SPO_FOOD_CATEGORY,
-                        "Питание",
-                        null,
-                        false
-                )
-        );
-    }
-
     private Map<String, Object> emptyResponse(
             String date,
             String scope,
@@ -429,14 +340,4 @@ public class DashboardService {
         return response;
     }
 
-    private record SpoMetricDefinition(
-            String key,
-            String label,
-            Integer order,
-            String categoryKey,
-            String categoryLabel,
-            String unit,
-            boolean percentage
-    ) {
-    }
 }

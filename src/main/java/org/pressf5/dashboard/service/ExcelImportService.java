@@ -31,7 +31,6 @@ public class ExcelImportService {
 
     private final MsuRepository msuRepository;
     private final EducationalOrganizationRepository organizationRepository;
-    private final DashboardMetricRepository dashboardMetricRepository;
     private final StatisticsSnapshotRepository statisticsSnapshotRepository;
     private final ImportBatchRepository importBatchRepository;
     private final SchoolStatisticsRepository schoolStatisticsRepository;
@@ -40,6 +39,7 @@ public class ExcelImportService {
     private final SpoOrganizationRepository spoOrganizationRepository;
     private final SpoStatisticsRepository spoStatisticsRepository;
     private final ImportLockRepository importLockRepository;
+    private final SnapshotMetricDefinitionRepository snapshotMetricDefinitionRepository;
 
     @Transactional
     public Map<String, Object> importWorkbook(MultipartFile upload, LocalDate snapshotDate) {
@@ -98,8 +98,6 @@ public class ExcelImportService {
                     throw new IllegalArgumentException("На листе «Общее» не найдены показатели.");
                 }
 
-                upsertDefinitions(schoolMetrics);
-
                 /*
                  * 2. Региональный итог по школам.
                  */
@@ -156,6 +154,8 @@ public class ExcelImportService {
                 /*
                  * 7. Сохраняем региональный итог школ.
                  */
+                saveMetricDefinitions(snapshot, schoolMetrics);
+                saveMetricDefinitions(snapshot, spoMetrics);
                 regionStatisticsRepository.save(new RegionStatistics(snapshot, regionMetrics));
 
                 /*
@@ -317,6 +317,27 @@ public class ExcelImportService {
         }
     }
 
+    private void saveMetricDefinitions(StatisticsSnapshot snapshot, List<Metric> metrics) {
+        List<SnapshotMetricDefinition> definitions = metrics.stream()
+                .map(metric -> {
+                    SnapshotMetricDefinition definition = new SnapshotMetricDefinition();
+
+                    definition.setSnapshot(snapshot);
+                    definition.setMetricKey(metric.key());
+                    definition.setLabel(metric.label());
+                    definition.setMetricOrder(metric.column());
+                    definition.setCategoryKey(metric.category());
+                    definition.setCategoryLabel(metric.categoryLabel());
+                    definition.setUnit(metric.unit());
+                    definition.setPercentage(metric.percentage());
+
+                    return definition;
+                })
+                .toList();
+
+        snapshotMetricDefinitionRepository.saveAll(definitions);
+    }
+
     private void lockSnapshotDate(LocalDate snapshotDate) {
         int snapshotDay = Math.toIntExact(snapshotDate.toEpochDay());
 
@@ -348,18 +369,42 @@ public class ExcelImportService {
     }
 
     private void deletePreviousStatistics(Long snapshotId) {
+        /*
+         * Удаляем школьную статистику.
+         */
         schoolStatisticsRepository.deleteAllBySnapshot_Id(snapshotId);
+
+        /*
+         * Удаляем агрегаты МСУ.
+         */
         msuStatisticsRepository.deleteAllBySnapshot_Id(snapshotId);
+
+        /*
+         * Удаляем региональную статистику.
+         */
         regionStatisticsRepository.deleteBySnapshot_Id(snapshotId);
+
+        /*
+         * Удаляем статистику СПО.
+         */
         spoStatisticsRepository.deleteAllBySnapshot_Id(snapshotId);
 
         /*
-         * Выполняем DELETE до последующих INSERT.
+         * Удаляем определения метрик предыдущего импорта.
+         */
+        snapshotMetricDefinitionRepository.deleteAllBySnapshot_Id(snapshotId);
+
+        /*
+         * Принудительно выполняем DELETE до последующих INSERT.
+         *
+         * Это важно при повторной загрузке того же снимка,
+         * поскольку на snapshot_id + metric_key действует UNIQUE.
          */
         schoolStatisticsRepository.flush();
         msuStatisticsRepository.flush();
         regionStatisticsRepository.flush();
         spoStatisticsRepository.flush();
+        snapshotMetricDefinitionRepository.flush();
     }
 
     private List<Metric> buildMetrics(Row headersRow, Sheet sheet, String keyPrefix) {
@@ -410,21 +455,6 @@ public class ExcelImportService {
         }
 
         return result;
-    }
-
-    private void upsertDefinitions(List<Metric> metrics) {
-        List<DashboardMetric> definitions = metrics.stream()
-                .map(metric -> new DashboardMetric(
-                        metric.key(),
-                        metric.label(),
-                        metric.column(),
-                        metric.category(),
-                        metric.categoryLabel(),
-                        metric.unit(),
-                        metric.percentage()))
-                .toList();
-
-        dashboardMetricRepository.saveAll(definitions);
     }
 
     private Map<String, Object> readMetrics(Row row, List<Metric> metrics, FormulaEvaluator evaluator) {
