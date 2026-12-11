@@ -185,10 +185,6 @@ public class ExcelImportService {
 
                     Map<String, Object> values = readMetrics(row, spoMetrics, evaluator);
 
-                    if (values.values().stream().allMatch(Objects::isNull)) {
-                        continue;
-                    }
-
                     SpoOrganization organization = ensureSpoOrganization(organizationName);
 
                     spoStatisticsList.add(new SpoStatistics(snapshot, organization, values));
