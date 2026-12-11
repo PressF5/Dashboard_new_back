@@ -148,24 +148,37 @@ public class DashboardService {
     }
 
     /**
-     * Список организаций СПО.
+     * Список организаций СПО из последнего загруженного снимка.
      * Итог по ДНР всегда находится первым.
      */
     public List<Map<String, Object>> getSpoOrganizations() {
-        List<SpoOrganization> organizations = new ArrayList<>(spoOrganizationRepository.findAllByOrderByNameAsc());
+        Optional<StatisticsSnapshot> snapshotOptional = statisticsSnapshotRepository.findTopByOrderBySnapshotDateDesc();
 
-        organizations.sort(Comparator.comparing((SpoOrganization organization) ->
-                                !organization.getName().equalsIgnoreCase(SPO_TOTAL_NAME))
-                        .thenComparing(SpoOrganization::getName, String.CASE_INSENSITIVE_ORDER)
-        );
+        if (snapshotOptional.isEmpty()) {
+            return List.of();
+        }
+
+        Long snapshotId = snapshotOptional.get().getId();
+
+        List<SpoOrganization> organizations = spoStatisticsRepository
+                .findAllBySnapshot_Id(snapshotId)
+                .stream()
+                .map(SpoStatistics::getOrganization)
+                .sorted(Comparator
+                                .comparing((SpoOrganization organization) ->
+                                        !organization.getName().equalsIgnoreCase(SPO_TOTAL_NAME))
+                                .thenComparing(SpoOrganization::getName, String.CASE_INSENSITIVE_ORDER))
+                .toList();
 
         return organizations.stream()
                 .map(organization -> Map.<String, Object>of(
                         "id", organization.getId(),
                         "name", organization.getName(),
-                        "total", organization.getName().equalsIgnoreCase(SPO_TOTAL_NAME)))
+                        "total", organization.getName().equalsIgnoreCase(SPO_TOTAL_NAME)
+                ))
                 .toList();
     }
+
 
     /**
      * Статистика СПО.
