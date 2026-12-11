@@ -11,4 +11,5 @@ public interface DashboardMetricRepository extends JpaRepository<DashboardMetric
 
     List<DashboardMetric> findAllByOrderByMetricOrderAsc();
     List<DashboardMetric> findAllByCategoryKeyOrderByMetricOrderAsc(String categoryKey);
+    List<DashboardMetric> findAllByMetricKeyStartingWithOrderByMetricOrderAsc(String prefix);
 }

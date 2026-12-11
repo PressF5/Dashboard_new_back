@@ -128,7 +128,8 @@ public class DashboardService {
             scope = "region";
         }
 
-        List<DashboardMetric> definitions = dashboardMetricRepository.findAllByOrderByMetricOrderAsc();
+        List<DashboardMetric> definitions =
+                dashboardMetricRepository.findAllByMetricKeyStartingWithOrderByMetricOrderAsc("metric_");
 
         List<Map<String, Object>> metrics = definitions.stream()
                 .map(definition -> toMetricResponse(
