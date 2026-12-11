@@ -27,6 +27,8 @@ public class ExcelImportService {
     private static final String REGION_TOTAL_NAME = "Итого по ДНР (Школы)";
     private static final String SPO_TOTAL_NAME = "Итого по ДНР (СПО)";
 
+    private static final int IMPORT_LOCK_NAMESPACE = 1234567;
+
     private final MsuRepository msuRepository;
     private final EducationalOrganizationRepository organizationRepository;
     private final DashboardMetricRepository dashboardMetricRepository;
@@ -37,6 +39,7 @@ public class ExcelImportService {
     private final RegionStatisticsRepository regionStatisticsRepository;
     private final SpoOrganizationRepository spoOrganizationRepository;
     private final SpoStatisticsRepository spoStatisticsRepository;
+    private final ImportLockRepository importLockRepository;
 
     @Transactional
     public Map<String, Object> importWorkbook(MultipartFile upload, LocalDate snapshotDate) {
@@ -77,6 +80,8 @@ public class ExcelImportService {
                 FormulaEvaluator evaluator = workbook
                         .getCreationHelper()
                         .createFormulaEvaluator();
+
+                lockSnapshotDate(snapshotDate);
 
                 /*
                  * 1. Показатели школьного свода.
@@ -310,6 +315,12 @@ public class ExcelImportService {
                 }
             }
         }
+    }
+
+    private void lockSnapshotDate(LocalDate snapshotDate) {
+        int snapshotDay = Math.toIntExact(snapshotDate.toEpochDay());
+
+        importLockRepository.lockSnapshotDate(IMPORT_LOCK_NAMESPACE, snapshotDay);
     }
 
     private void validateGeneralSheet(Sheet sheet) {
