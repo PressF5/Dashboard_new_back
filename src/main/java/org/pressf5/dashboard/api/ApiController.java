@@ -28,13 +28,13 @@ public class ApiController {
     }
 
     @GetMapping("/dashboard/msu")
-    public Object msu() {
-        return dashboardService.getMsu();
+    public Object msu(@RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date) {
+        return dashboardService.getMsu(date);
     }
 
     @GetMapping("/dashboard/organizations")
-    public Object organizations(@RequestParam(required = false) Long msuId) {
-        return dashboardService.getOrganizations(msuId);
+    public Object organizations(@RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date, @RequestParam(required = false) Long msuId) {
+        return dashboardService.getOrganizations(date, msuId);
     }
 
     @GetMapping("/dashboard/statistics")

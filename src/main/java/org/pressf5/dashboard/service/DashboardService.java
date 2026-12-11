@@ -21,8 +21,6 @@ public class DashboardService {
     private static final String SPO_FOOD_CATEGORY = "group_питание";
 
     private final StatisticsSnapshotRepository statisticsSnapshotRepository;
-    private final MsuRepository msuRepository;
-    private final EducationalOrganizationRepository organizationRepository;
     private final SchoolStatisticsRepository schoolStatisticsRepository;
     private final MsuStatisticsRepository msuStatisticsRepository;
     private final DashboardMetricRepository dashboardMetricRepository;
@@ -37,19 +35,51 @@ public class DashboardService {
                 .toList();
     }
 
-    public List<Map<String, Object>> getMsu() {
-        return msuRepository.findAllByOrderByNameAsc()
+    /**
+     * Список МСУ, по которым есть статистика в выбранном снимке.
+     * Если дата не передана — используется последний снимок.
+     */
+    public List<Map<String, Object>> getMsu(LocalDate requestedDate) {
+        Optional<StatisticsSnapshot> snapshotOptional = resolveSnapshot(requestedDate);
+
+        if (snapshotOptional.isEmpty()) {
+            return List.of();
+        }
+
+        Long snapshotId = snapshotOptional.get().getId();
+
+        return msuStatisticsRepository.findAllBySnapshot_Id(snapshotId)
                 .stream()
+                .map(MsuStatistics::getMsu)
+                .sorted(Comparator.comparing(Msu::getName, String.CASE_INSENSITIVE_ORDER))
                 .map(msu -> Map.<String, Object>of(
                         "id", msu.getId(),
                         "name", msu.getName()))
                 .toList();
     }
 
-    public List<Map<String, Object>> getOrganizations(Long msuId) {
-        var organizations = msuId == null ? organizationRepository.findAllByOrderByNameAsc() : organizationRepository.findAllByMsu_IdOrderByNameAsc(msuId);
+    /**
+     * Список школ, по которым есть статистика в выбранном снимке.
+     * При передаче msuId возвращаются только школы этого МСУ.
+     */
+    public List<Map<String, Object>> getOrganizations(LocalDate requestedDate, Long msuId) {
+        Optional<StatisticsSnapshot> snapshotOptional = resolveSnapshot(requestedDate);
 
-        return organizations.stream()
+        if (snapshotOptional.isEmpty()) {
+            return List.of();
+        }
+
+        Long snapshotId = snapshotOptional.get().getId();
+
+        List<SchoolStatistics> statistics = schoolStatisticsRepository.findAllBySnapshot_Id(snapshotId);
+
+        return statistics.stream()
+                .map(SchoolStatistics::getOrganization)
+                .filter(organization -> msuId == null
+                        || organization.getMsu().getId().equals(msuId))
+                .sorted(Comparator.comparing(
+                        EducationalOrganization::getName,
+                        String.CASE_INSENSITIVE_ORDER))
                 .map(organization -> Map.<String, Object>of(
                         "id", organization.getId(),
                         "msuId", organization.getMsu().getId(),
