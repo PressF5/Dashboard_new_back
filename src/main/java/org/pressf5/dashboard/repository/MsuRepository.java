@@ -13,4 +13,5 @@ public interface MsuRepository extends JpaRepository<Msu, Long> {
     Optional<Msu> findByName(String name);
     boolean existsByName(String name);
     List<Msu> findAllByOrderByNameAsc();
+    Optional<Msu> findByNameIgnoreCase(String name);
 }

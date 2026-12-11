@@ -47,6 +47,10 @@ public class ImportBatchService {
         batch.setStatus(ImportStatus.FAILED);
         batch.setMessage(message);
 
+        if (filename != null && filename.length() > 255) {
+            filename = filename.substring(filename.length() - 255);
+        }
+
         importBatchRepository.save(batch);
     }
 }

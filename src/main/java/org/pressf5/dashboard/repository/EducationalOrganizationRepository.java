@@ -14,4 +14,5 @@ public interface EducationalOrganizationRepository extends JpaRepository<Educati
     List<EducationalOrganization> findAllByMsu_IdOrderByNameAsc(Long msuId);
     Optional<EducationalOrganization> findByMsu_IdAndName(Long msuId, String name);
     boolean existsByMsu_IdAndName(Long msuId, String name);
+    Optional<EducationalOrganization> findByMsu_IdAndNameIgnoreCase(Long msuId, String name);
 }

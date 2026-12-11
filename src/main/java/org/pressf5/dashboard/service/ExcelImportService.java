@@ -40,6 +40,7 @@ public class ExcelImportService {
     private final SpoStatisticsRepository spoStatisticsRepository;
     private final ImportLockRepository importLockRepository;
     private final SnapshotMetricDefinitionRepository snapshotMetricDefinitionRepository;
+    private final ExcelWorkbookValidator workbookValidator;
 
     @Transactional
     public Map<String, Object> importWorkbook(MultipartFile upload, LocalDate snapshotDate) {
@@ -52,6 +53,9 @@ public class ExcelImportService {
         }
 
         String filename = Optional.ofNullable(upload.getOriginalFilename()).orElse("report.xlsx");
+        if (filename.length() > 255) {
+            filename = filename.substring(filename.length() - 255);
+        }
 
         String lower = filename.toLowerCase(Locale.ROOT);
 
@@ -71,11 +75,10 @@ public class ExcelImportService {
                     InputStream in = Files.newInputStream(temp);
                     Workbook workbook = WorkbookFactory.create(in)
             ) {
+                workbookValidator.validate(workbook);
+
                 Sheet generalSheet = workbook.getSheet(GENERAL_SHEET);
                 Sheet spoSheet = workbook.getSheet(SPO_SHEET);
-
-                validateGeneralSheet(generalSheet);
-                validateSpoSheet(spoSheet);
 
                 FormulaEvaluator evaluator = workbook
                         .getCreationHelper()
@@ -172,6 +175,8 @@ public class ExcelImportService {
                  * 9. Сохраняем отдельные организации СПО.
                  */
                 int spoOrganizationCount = 0;
+                Set<String> importedSpoNames = new HashSet<>();
+                Set<String> importedOrganizationNames = new HashSet<>();
 
                 for (int rowIndex = 3; rowIndex <= spoSheet.getLastRowNum(); rowIndex++) {
                     Row row = spoSheet.getRow(rowIndex);
@@ -180,12 +185,36 @@ public class ExcelImportService {
                         continue;
                     }
 
-                    String organizationName = cellText(row.getCell(0), evaluator).trim();
+                    String organizationName = normalizeOrganizationName(cellText(row.getCell(0), evaluator));
 
                     if (organizationName.isBlank()
                                     || organizationName.equalsIgnoreCase("Школа")
                                     || organizationName.equalsIgnoreCase(SPO_TOTAL_NAME)) {
                         continue;
+                    }
+
+                    if (!importedSpoNames.add(organizationKey(organizationName))) {
+                        throw new IllegalArgumentException(
+                                "Лист «СПО»: организация «"
+                                        + organizationName
+                                        + "» повторяется в строке "
+                                        + (rowIndex + 1)
+                                        + "."
+                        );
+                    }
+
+                    if (!importedOrganizationNames.add(
+                            organizationKey(organizationName)
+                    )) {
+                        throw new IllegalArgumentException(
+                                "Лист МСУ «"
+                                        + msuName
+                                        + "»: организация «"
+                                        + organizationName
+                                        + "» повторяется в строке "
+                                        + (rowIndex + 1)
+                                        + "."
+                        );
                     }
 
                     Map<String, Object> values = readMetrics(row, spoMetrics, evaluator);
@@ -318,6 +347,22 @@ public class ExcelImportService {
         }
     }
 
+    private String normalizeOrganizationName(String name) {
+        if (name == null) {
+            return "";
+        }
+
+        return name
+                .replace('\u00A0', ' ')
+                .replaceAll("\\s+", " ")
+                .trim();
+    }
+
+    private String organizationKey(String name) {
+        return normalizeOrganizationName(name)
+                .toLowerCase(Locale.ROOT);
+    }
+
     private void saveMetricDefinitions(StatisticsSnapshot snapshot, List<Metric> metrics) {
         List<SnapshotMetricDefinition> definitions = metrics.stream()
                 .map(metric -> {
@@ -343,30 +388,6 @@ public class ExcelImportService {
         int snapshotDay = Math.toIntExact(snapshotDate.toEpochDay());
 
         importLockRepository.lockSnapshotDate(IMPORT_LOCK_NAMESPACE, snapshotDay);
-    }
-
-    private void validateGeneralSheet(Sheet sheet) {
-        if (sheet == null) {
-            throw new IllegalArgumentException("В книге отсутствует лист «Общее».");
-        }
-
-        Row headers = sheet.getRow(1);
-
-        if (headers == null || headers.getLastCellNum() < 2) {
-            throw new IllegalArgumentException("Не найдена строка заголовков на листе «Общее».");
-        }
-    }
-
-    private void validateSpoSheet(Sheet sheet) {
-        if (sheet == null) {
-            throw new IllegalArgumentException("В книге отсутствует лист «СПО».");
-        }
-
-        Row headers = sheet.getRow(1);
-
-        if (headers == null || headers.getLastCellNum() < 2) {
-            throw new IllegalArgumentException("Не найдена строка заголовков на листе «СПО».");
-        }
     }
 
     private void deletePreviousStatistics(Long snapshotId) {
@@ -469,10 +490,9 @@ public class ExcelImportService {
             String format = cell == null ? "" : cell.getCellStyle().getDataFormatString();
 
             if (metric.percentage()
-                            && value instanceof Number number
-                            && format.contains("%")
-                            && number.doubleValue() >= 0
-                            && number.doubleValue() <= 1) {
+                    && value instanceof Number number
+                    && format.contains("%")) {
+
                 value = number.doubleValue() * 100.0;
             }
 
@@ -500,6 +520,7 @@ public class ExcelImportService {
         return null;
     }
 
+
     private Object value(Cell cell, FormulaEvaluator evaluator) {
         if (cell == null) {
             return null;
@@ -508,7 +529,13 @@ public class ExcelImportService {
         CellType type = cell.getCellType();
 
         if (type == CellType.FORMULA) {
-            CellValue evaluated = evaluator.evaluate(cell);
+            CellValue evaluated;
+
+            try {
+                evaluated = evaluator.evaluate(cell);
+            } catch (RuntimeException ex) {
+                throw formulaError(cell, ex);
+            }
 
             if (evaluated == null) {
                 return null;
@@ -516,18 +543,82 @@ public class ExcelImportService {
 
             return switch (evaluated.getCellType()) {
                 case NUMERIC -> evaluated.getNumberValue();
-                case STRING -> clean(evaluated.getStringValue());
+
+                case STRING -> clean(
+                        evaluated.getStringValue()
+                );
+
                 case BOOLEAN -> evaluated.getBooleanValue();
+
+                case BLANK, _NONE -> null;
+
+                case ERROR -> throw formulaError(
+                        cell,
+                        FormulaError.forInt(
+                                evaluated.getErrorValue()
+                        ).getString()
+                );
+
                 default -> null;
             };
         }
 
+        if (type == CellType.ERROR) {
+            throw formulaError(
+                    cell,
+                    FormulaError.forInt(
+                            cell.getErrorCellValue()
+                    ).getString()
+            );
+        }
+
         return switch (type) {
             case NUMERIC -> cell.getNumericCellValue();
-            case STRING -> clean(cell.getStringCellValue());
+
+            case STRING -> clean(
+                    cell.getStringCellValue()
+            );
+
             case BOOLEAN -> cell.getBooleanCellValue();
+
+            case BLANK, _NONE -> null;
+
             default -> null;
         };
+    }
+
+    private IllegalArgumentException formulaError(
+            Cell cell,
+            Object error
+    ) {
+        String sheetName = cell.getSheet().getSheetName();
+        String address = cell.getAddress().formatAsString();
+
+        return new IllegalArgumentException(
+                "Ошибка значения Excel: лист «"
+                        + sheetName
+                        + "», ячейка "
+                        + address
+                        + ". Ошибка: "
+                        + error
+        );
+    }
+
+    private IllegalArgumentException formulaError(
+            Cell cell,
+            RuntimeException cause
+    ) {
+        String sheetName = cell.getSheet().getSheetName();
+        String address = cell.getAddress().formatAsString();
+
+        return new IllegalArgumentException(
+                "Не удалось вычислить формулу Excel: лист «"
+                        + sheetName
+                        + "», ячейка "
+                        + address
+                        + ".",
+                cause
+        );
     }
 
     private String cellText(Cell cell, FormulaEvaluator evaluator) {
@@ -550,30 +641,49 @@ public class ExcelImportService {
     }
 
     private Msu ensureMsu(String name) {
-        return msuRepository.findByName(name)
+        String normalizedName = normalizeOrganizationName(name);
+
+        if (normalizedName.isBlank()) {
+            throw new IllegalArgumentException("Обнаружено пустое название МСУ.");
+        }
+
+        return msuRepository.findByNameIgnoreCase(normalizedName)
                 .orElseGet(() -> {
                     Msu msu = new Msu();
-                    msu.setName(name);
+                    msu.setName(normalizedName);
 
                     return msuRepository.save(msu);
                 });
     }
 
     private EducationalOrganization ensureOrganization(Msu msu, String name) {
+        String normalizedName = normalizeOrganizationName(name);
+
+        if (normalizedName.isBlank()) {
+            throw new IllegalArgumentException("Обнаружено пустое название образовательной организации.");
+        }
+
         return organizationRepository
-                .findByMsu_IdAndName(msu.getId(), name)
+                .findByMsu_IdAndNameIgnoreCase(
+                        msu.getId(),
+                        normalizedName
+                )
                 .orElseGet(() -> {
                     EducationalOrganization organization = new EducationalOrganization();
 
                     organization.setMsu(msu);
-                    organization.setName(name);
+                    organization.setName(normalizedName);
 
                     return organizationRepository.save(organization);
                 });
     }
 
     private SpoOrganization ensureSpoOrganization(String name) {
-        String normalizedName = name.trim();
+        String normalizedName = normalizeOrganizationName(name);
+
+        if (normalizedName.isBlank()) {
+            throw new IllegalArgumentException("Обнаружено пустое название организации СПО.");
+        }
 
         return spoOrganizationRepository
                 .findByNameIgnoreCase(normalizedName)

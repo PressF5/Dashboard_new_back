@@ -49,16 +49,39 @@ public class ApiController {
     @PostMapping(value = "/admin/imports", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ResponseEntity<?> upload(@RequestPart("file") MultipartFile file, @RequestParam("snapshotDate") @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate snapshotDate) {
         try {
-            return ResponseEntity.ok(excelImportService.importWorkbook(file, snapshotDate));
-        } catch (RuntimeException ex) {
-            String filename = file == null ? null : file.getOriginalFilename();
-            String message = ex.getMessage() == null ? "Неизвестная ошибка импорта" : ex.getMessage();
+            return ResponseEntity.ok(
+                    excelImportService.importWorkbook(
+                            file,
+                            snapshotDate
+                    )
+            );
 
-            if (message.length() > 1800) {
-                message = message.substring(0, 1800);
+        } catch (RuntimeException ex) {
+
+            if (snapshotDate != null) {
+                String filename = file == null
+                        ? null
+                        : file.getOriginalFilename();
+
+                String message = ex.getMessage() == null
+                        ? "Неизвестная ошибка импорта"
+                        : ex.getMessage();
+
+                if (message.length() > 1800) {
+                    message = message.substring(0, 1800);
+                }
+
+                try {
+                    importBatchService.recordFailure(
+                            snapshotDate,
+                            filename,
+                            message
+                    );
+                } catch (RuntimeException loggingException) {
+                    ex.addSuppressed(loggingException);
+                }
             }
 
-            importBatchService.recordFailure(snapshotDate, filename, message);
             throw ex;
         }
     }
