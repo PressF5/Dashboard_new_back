@@ -1,15 +1,26 @@
+
 package org.pressf5.dashboard.repository;
 
-import org.springframework.data.jpa.repository.JpaRepository;
-import org.springframework.data.jpa.repository.Query;
-import org.springframework.data.repository.query.Param;
+import lombok.AllArgsConstructor;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.PreparedStatementCallback;
 import org.springframework.stereotype.Repository;
 
 @Repository
-public interface ImportLockRepository extends JpaRepository<org.pressf5.dashboard.entity.StatisticsSnapshot, Long> {
+@AllArgsConstructor
+public class ImportLockRepository {
 
-    @Query(value = """
-        select pg_advisory_xact_lock(:namespace, :snapshotDay)
-        """, nativeQuery = true)
-    Object lockSnapshotDate(@Param("namespace") int namespace, @Param("snapshotDay") int snapshotDay);
+    private final JdbcTemplate jdbcTemplate;
+
+    public void lockSnapshotDate(int namespace, int snapshotDay) {
+        jdbcTemplate.execute(
+                "select pg_advisory_xact_lock(?, ?)",
+                (PreparedStatementCallback<Void>) statement -> {
+                    statement.setInt(1, namespace);
+                    statement.setInt(2, snapshotDay);
+                    statement.execute();
+                    return null;
+                }
+        );
+    }
 }
