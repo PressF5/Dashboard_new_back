@@ -264,18 +264,20 @@ public class DashboardService {
 
         Map<String, Object> values = statisticsOptional.get().getMetrics();
 
-        List<Map<String, Object>> metrics = getSpoMetricDefinitions()
-                .stream()
+        List<SnapshotMetricDefinition> definitions =
+                snapshotMetricDefinitionRepository
+                        .findAllBySnapshot_IdAndMetricKeyStartingWithOrderByMetricOrderAsc(snapshot.getId(), "spo_metric_");
+
+        List<Map<String, Object>> metrics = definitions.stream()
                 .map(definition -> toMetricResponse(
-                        definition.key(),
-                        definition.label(),
-                        definition.order(),
-                        definition.categoryKey(),
-                        definition.categoryLabel(),
-                        definition.unit(),
-                        definition.percentage(),
-                        values
-                ))
+                        definition.getMetricKey(),
+                        definition.getLabel(),
+                        definition.getMetricOrder(),
+                        definition.getCategoryKey(),
+                        definition.getCategoryLabel(),
+                        definition.getUnit(),
+                        definition.isPercentage(),
+                        values))
                 .toList();
 
         Map<String, Object> response = new LinkedHashMap<>();
