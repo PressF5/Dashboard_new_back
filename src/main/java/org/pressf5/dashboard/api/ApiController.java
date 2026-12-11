@@ -105,8 +105,8 @@ public class ApiController {
 
 
     @GetMapping("/spo/organizations")
-    public Object spoOrganizations() {
-        return dashboardService.getSpoOrganizations();
+    public Object spoOrganizations(@RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date) {
+        return dashboardService.getSpoOrganizations(date);
     }
 
     @GetMapping("/spo/statistics")

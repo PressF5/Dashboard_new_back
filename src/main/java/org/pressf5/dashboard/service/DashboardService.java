@@ -185,8 +185,13 @@ public class DashboardService {
      * Список организаций СПО из последнего загруженного снимка.
      * Итог по ДНР всегда находится первым.
      */
-    public List<Map<String, Object>> getSpoOrganizations() {
-        Optional<StatisticsSnapshot> snapshotOptional = statisticsSnapshotRepository.findTopByOrderBySnapshotDateDesc();
+    /**
+     * Список организаций СПО из выбранного снимка.
+     * Если дата не передана — используется последний снимок.
+     * Итог по ДНР всегда находится первым.
+     */
+    public List<Map<String, Object>> getSpoOrganizations(LocalDate requestedDate) {
+        Optional<StatisticsSnapshot> snapshotOptional = resolveSnapshot(requestedDate);
 
         if (snapshotOptional.isEmpty()) {
             return List.of();
@@ -199,9 +204,11 @@ public class DashboardService {
                 .stream()
                 .map(SpoStatistics::getOrganization)
                 .sorted(Comparator
-                                .comparing((SpoOrganization organization) ->
-                                        !organization.getName().equalsIgnoreCase(SPO_TOTAL_NAME))
-                                .thenComparing(SpoOrganization::getName, String.CASE_INSENSITIVE_ORDER))
+                        .comparing((SpoOrganization organization) ->
+                                !organization.getName().equalsIgnoreCase(SPO_TOTAL_NAME))
+                        .thenComparing(
+                                SpoOrganization::getName,
+                                String.CASE_INSENSITIVE_ORDER))
                 .toList();
 
         return organizations.stream()
