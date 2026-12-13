@@ -174,8 +174,10 @@ public class ExcelImportService {
                 /*
                  * 9. Сохраняем отдельные организации СПО.
                  */
+
                 int spoOrganizationCount = 0;
                 Set<String> importedSpoNames = new HashSet<>();
+
                 for (int rowIndex = 3; rowIndex <= spoSheet.getLastRowNum(); rowIndex++) {
                     Row row = spoSheet.getRow(rowIndex);
 
@@ -183,11 +185,13 @@ public class ExcelImportService {
                         continue;
                     }
 
-                    String organizationName = normalizeOrganizationName(cellText(row.getCell(0), evaluator));
+                    String organizationName = normalizeOrganizationName(
+                            cellText(row.getCell(0), evaluator)
+                    );
 
                     if (organizationName.isBlank()
-                                    || organizationName.equalsIgnoreCase("Школа")
-                                    || organizationName.equalsIgnoreCase(SPO_TOTAL_NAME)) {
+                            || organizationName.equalsIgnoreCase("Школа")
+                            || organizationName.equalsIgnoreCase(SPO_TOTAL_NAME)) {
                         continue;
                     }
 
@@ -201,20 +205,32 @@ public class ExcelImportService {
                         );
                     }
 
-                    Map<String, Object> values = readMetrics(row, spoMetrics, evaluator);
+                    Map<String, Object> values = readMetrics(
+                            row,
+                            spoMetrics,
+                            evaluator
+                    );
 
-                    SpoOrganization organization = ensureSpoOrganization(organizationName);
+                    SpoOrganization organization = ensureSpoOrganization(
+                            organizationName
+                    );
 
-                    spoStatisticsList.add(new SpoStatistics(snapshot, organization, values));
+                    spoStatisticsList.add(
+                            new SpoStatistics(snapshot, organization, values)
+                    );
 
                     spoOrganizationCount++;
+                }
+
+                if (spoOrganizationCount == 0) {
+                    throw new IllegalArgumentException(
+                            "На листе «СПО» не найдены данные организаций."
+                    );
                 }
 
                 /*
                  * 10. Обрабатываем листы МСУ.
                  */
-
-
                 int schoolCount = 0;
 
                 Set<String> msuNames = new LinkedHashSet<>();
@@ -223,10 +239,15 @@ public class ExcelImportService {
                 List<SchoolStatistics> schoolStatisticsList = new ArrayList<>();
                 List<MsuStatistics> msuStatisticsList = new ArrayList<>();
 
-                for (int sheetIndex = 0; sheetIndex < workbook.getNumberOfSheets(); sheetIndex++) {
+                for (int sheetIndex = 0;
+                     sheetIndex < workbook.getNumberOfSheets();
+                     sheetIndex++) {
+
                     Sheet sheet = workbook.getSheetAt(sheetIndex);
 
-                    String msuName = normalizeOrganizationName(sheet.getSheetName());
+                    String msuName = normalizeOrganizationName(
+                            sheet.getSheetName()
+                    );
 
                     if (msuName.equalsIgnoreCase(GENERAL_SHEET)
                             || msuName.equalsIgnoreCase(SPO_SHEET)
@@ -234,15 +255,23 @@ public class ExcelImportService {
                         continue;
                     }
 
+                    // Не обрабатываем вспомогательные листы как МСУ.
+                    if (!workbookValidator.isMsuSheet(sheet)) {
+                        continue;
+                    }
+
                     if (!importedMsuNames.add(organizationKey(msuName))) {
                         throw new IllegalArgumentException(
-                                "Лист МСУ «" + msuName + "» повторяется в книге."
+                                "Лист МСУ «" + msuName + "» повторяется."
                         );
                     }
 
                     Msu msu = ensureMsu(msuName);
                     msuNames.add(msu.getName());
 
+                    /*
+                     * Строка 3 Excel — агрегат МСУ.
+                     */
                     Row aggregate = sheet.getRow(2);
 
                     if (aggregate != null) {
@@ -255,9 +284,15 @@ public class ExcelImportService {
                         );
                     }
 
+                    /*
+                     * Строки с 4-й Excel — отдельные школы.
+                     */
                     Set<String> importedSchoolNames = new HashSet<>();
 
-                    for (int rowIndex = 3; rowIndex <= sheet.getLastRowNum(); rowIndex++) {
+                    for (int rowIndex = 3;
+                         rowIndex <= sheet.getLastRowNum();
+                         rowIndex++) {
+
                         Row row = sheet.getRow(rowIndex);
 
                         if (row == null) {
@@ -306,6 +341,18 @@ public class ExcelImportService {
 
                         schoolCount++;
                     }
+                }
+
+                if (msuNames.isEmpty()) {
+                    throw new IllegalArgumentException(
+                            "Не найдены листы МСУ в книге."
+                    );
+                }
+
+                if (schoolCount == 0) {
+                    throw new IllegalArgumentException(
+                            "В книге не найдены данные ни по одной школе."
+                    );
                 }
 
                 if (msuNames.isEmpty()) {
@@ -520,14 +567,20 @@ public class ExcelImportService {
             Object value = value(cell, evaluator);
 
             String format = cell == null ? "" : cell.getCellStyle().getDataFormatString();
-
             if (metric.percentage()
                     && value instanceof Number number
-                    && format.contains("%")
-                    && number.doubleValue() >= 0
-                    && number.doubleValue() <= 1) {
+                    && format.contains("%")) {
 
-                value = number.doubleValue() * 100.0;
+                double numericValue = number.doubleValue();
+
+                /*
+                 * Excel хранит обычные процентные доли как 0..1.
+                 * Значения, уже выраженные в процентных пунктах,
+                 * например 35.1365, повторно не умножаем.
+                 */
+                if (numericValue >= 0.0 && numericValue <= 1.0) {
+                    value = numericValue * 100.0;
+                }
             }
 
             result.put(metric.key(), value);

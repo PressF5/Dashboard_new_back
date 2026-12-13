@@ -40,18 +40,21 @@ public class ImportBatchService {
     }
 
 
+
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void recordFailure(
             LocalDate snapshotDate,
             String filename,
             String message
     ) {
+        ImportBatch batch = new ImportBatch();
+
+        batch.setSnapshotDate(snapshotDate);
+
         if (filename != null && filename.length() > 255) {
             filename = filename.substring(filename.length() - 255);
         }
 
-        ImportBatch batch = new ImportBatch();
-        batch.setSnapshotDate(snapshotDate);
         batch.setOriginalFilename(filename);
         batch.setStatus(ImportStatus.FAILED);
         batch.setMessage(message);
