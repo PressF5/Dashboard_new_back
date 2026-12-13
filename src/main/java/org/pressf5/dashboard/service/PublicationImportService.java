@@ -38,6 +38,9 @@ public class PublicationImportService {
 
         if (upload == null || upload.isEmpty()) throw new IllegalArgumentException("Выберите Excel-файл.");
         String filename = Optional.ofNullable(upload.getOriginalFilename()).orElse("publications.xlsx");
+        if (filename.length() > 255) {
+            filename = filename.substring(filename.length() - 255);
+        }
         String lower = filename.toLowerCase(Locale.ROOT);
         if (!lower.endsWith(".xlsx") && !lower.endsWith(".xls"))
             throw new IllegalArgumentException("Поддерживаются файлы .xlsx и .xls.");
@@ -87,6 +90,10 @@ public class PublicationImportService {
 
                     String code = text(row.getCell(0));
 
+                    FormulaEvaluator evaluator = workbook
+                            .getCreationHelper()
+                            .createFormulaEvaluator();
+
                     PublicationMsuStatistics statistics = new PublicationMsuStatistics();
                     statistics.setSnapshot(snapshot);
                     statistics.setMsu(msu);
@@ -96,7 +103,7 @@ public class PublicationImportService {
                     statistics.setParentChatPublications(number(row.getCell(4)));
                     statistics.setThematicVideos(number(row.getCell(5)));
                     statistics.setPublicationReach(number(row.getCell(6)));
-                    Double organizationsPercent = decimal(row.getCell(7));
+                    Double organizationsPercent = decimal(row.getCell(7), evaluator);
 
                     statistics.setOrganizationsPercent(organizationsPercent == null ? null : BigDecimal.valueOf(organizationsPercent));
                     statisticsList.add(statistics);
@@ -149,12 +156,64 @@ public class PublicationImportService {
         }
     }
 
-    private Double decimal(Cell cell) {
-        String s = text(cell).replace(" ", "").replace(",", ".");
-        if (s.isBlank() || s.equals("-") || s.equals("—")) return null;
+    private Double decimal(Cell cell, FormulaEvaluator evaluator) {
+        if (cell == null) {
+            return null;
+        }
+
+        if (cell.getCellType() == CellType.NUMERIC) {
+            return cell.getNumericCellValue();
+        }
+
+        if (cell.getCellType() == CellType.FORMULA) {
+            CellValue evaluated = evaluator.evaluate(cell);
+
+            if (evaluated == null) {
+                return null;
+            }
+
+            return switch (evaluated.getCellType()) {
+                case NUMERIC -> evaluated.getNumberValue();
+
+                case STRING -> parseDecimal(evaluated.getStringValue());
+
+                case BLANK, _NONE -> null;
+
+                case ERROR -> throw new IllegalArgumentException(
+                        "Ошибка формулы в ячейке "
+                                + cell.getAddress().formatAsString()
+                );
+
+                default -> null;
+            };
+        }
+
+        if (cell.getCellType() == CellType.STRING) {
+            return parseDecimal(cell.getStringCellValue());
+        }
+
+        return null;
+    }
+
+    private Double parseDecimal(String value) {
+        if (value == null) {
+            return null;
+        }
+
+        String normalized = value
+                .trim()
+                .replace(" ", "")
+                .replace(",", ".");
+
+        if (normalized.isBlank()
+                || normalized.equals("-")
+                || normalized.equals("—")) {
+            return null;
+        }
+
         try {
-            return Double.parseDouble(s);
-        } catch (NumberFormatException e) {
+            return Double.parseDouble(normalized);
+        } catch (NumberFormatException ex) {
             return null;
         }
     }

@@ -39,8 +39,6 @@ public class ImportBatchService {
                 .toList();
     }
 
-
-
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void recordFailure(
             LocalDate snapshotDate,

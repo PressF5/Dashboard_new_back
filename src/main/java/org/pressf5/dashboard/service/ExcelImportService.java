@@ -361,22 +361,6 @@ public class ExcelImportService {
                     );
                 }
 
-                if (schoolCount == 0) {
-                    throw new IllegalArgumentException(
-                            "В книге не найдены данные ни по одной школе."
-                    );
-                }
-
-                if (spoOrganizationCount == 0) {
-                    throw new IllegalArgumentException(
-                            "На листе «СПО» не найдены данные организаций."
-                    );
-                }
-
-                if (msuNames.isEmpty()) {
-                    throw new IllegalArgumentException("Не найдены листы МСУ в книге.");
-                }
-
                 /*
                  * 11. Сохраняем подготовленные записи.
                  */
