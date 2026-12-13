@@ -61,7 +61,7 @@ public class ExcelWorkbookValidator {
                 continue;
             }
 
-            validateMsuSheet(sheet);
+            validateMsuSheet(sheet, generalSheet.getRow(1));
 
             msuSheetsCount++;
         }
@@ -151,7 +151,11 @@ public class ExcelWorkbookValidator {
         }
     }
 
-    private void validateMsuSheet(Sheet sheet) {
+
+    private void validateMsuSheet(
+            Sheet sheet,
+            Row expectedHeaders
+    ) {
         String sheetName = sheet.getSheetName();
 
         validateHeader(sheet, sheetName);
@@ -163,7 +167,41 @@ public class ExcelWorkbookValidator {
                             + "» отсутствует строка агрегированной статистики."
             );
         }
+
+        Row actualHeaders = sheet.getRow(1);
+
+        if (actualHeaders.getLastCellNum() != expectedHeaders.getLastCellNum()) {
+            throw new IllegalArgumentException(
+                    "На листе МСУ «" + sheetName
+                            + "» отличается количество столбцов от листа «Общее»."
+            );
+        }
+
+        for (int column = 0;
+             column < expectedHeaders.getLastCellNum();
+             column++) {
+
+            String expected = normalize(
+                    cellText(expectedHeaders.getCell(column))
+            );
+
+            String actual = normalize(
+                    cellText(actualHeaders.getCell(column))
+            );
+
+            if (!equals(expected, actual)) {
+                throw new IllegalArgumentException(
+                        "На листе МСУ «" + sheetName
+                                + "» заголовок столбца "
+                                + (column + 1)
+                                + " не совпадает с листом «Общее». "
+                                + "Ожидалось: «" + expected
+                                + "», получено: «" + actual + "»."
+                );
+            }
+        }
     }
+
 
     private void validateExactlyOneTotal(
             Sheet sheet,

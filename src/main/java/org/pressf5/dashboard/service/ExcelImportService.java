@@ -176,8 +176,6 @@ public class ExcelImportService {
                  */
                 int spoOrganizationCount = 0;
                 Set<String> importedSpoNames = new HashSet<>();
-                Set<String> importedOrganizationNames = new HashSet<>();
-
                 for (int rowIndex = 3; rowIndex <= spoSheet.getLastRowNum(); rowIndex++) {
                     Row row = spoSheet.getRow(rowIndex);
 
@@ -203,20 +201,6 @@ public class ExcelImportService {
                         );
                     }
 
-                    if (!importedOrganizationNames.add(
-                            organizationKey(organizationName)
-                    )) {
-                        throw new IllegalArgumentException(
-                                "Лист МСУ «"
-                                        + msuName
-                                        + "»: организация «"
-                                        + organizationName
-                                        + "» повторяется в строке "
-                                        + (rowIndex + 1)
-                                        + "."
-                        );
-                    }
-
                     Map<String, Object> values = readMetrics(row, spoMetrics, evaluator);
 
                     SpoOrganization organization = ensureSpoOrganization(organizationName);
@@ -229,42 +213,50 @@ public class ExcelImportService {
                 /*
                  * 10. Обрабатываем листы МСУ.
                  */
+
+
                 int schoolCount = 0;
 
                 Set<String> msuNames = new LinkedHashSet<>();
+                Set<String> importedMsuNames = new HashSet<>();
 
                 List<SchoolStatistics> schoolStatisticsList = new ArrayList<>();
-
                 List<MsuStatistics> msuStatisticsList = new ArrayList<>();
 
                 for (int sheetIndex = 0; sheetIndex < workbook.getNumberOfSheets(); sheetIndex++) {
                     Sheet sheet = workbook.getSheetAt(sheetIndex);
 
-                    String msuName = sheet.getSheetName().trim();
+                    String msuName = normalizeOrganizationName(sheet.getSheetName());
 
                     if (msuName.equalsIgnoreCase(GENERAL_SHEET)
-                                    || msuName.equalsIgnoreCase(SPO_SHEET)
-                                    || msuName.equalsIgnoreCase(HIGHLIGHT_SHEET)
-                                    || sheet.getLastRowNum() < 2) {
+                            || msuName.equalsIgnoreCase(SPO_SHEET)
+                            || msuName.equalsIgnoreCase(HIGHLIGHT_SHEET)) {
                         continue;
                     }
 
-                    Msu msu = ensureMsu(msuName);
-                    msuNames.add(msuName);
+                    if (!importedMsuNames.add(organizationKey(msuName))) {
+                        throw new IllegalArgumentException(
+                                "Лист МСУ «" + msuName + "» повторяется в книге."
+                        );
+                    }
 
-                    /*
-                     * Строка 3 Excel — агрегат МСУ.
-                     */
+                    Msu msu = ensureMsu(msuName);
+                    msuNames.add(msu.getName());
+
                     Row aggregate = sheet.getRow(2);
 
                     if (aggregate != null) {
-                        msuStatisticsList.add(new MsuStatistics(snapshot, msu,
-                                        readMetrics(aggregate, schoolMetrics, evaluator)));
+                        msuStatisticsList.add(
+                                new MsuStatistics(
+                                        snapshot,
+                                        msu,
+                                        readMetrics(aggregate, schoolMetrics, evaluator)
+                                )
+                        );
                     }
 
-                    /*
-                     * Строки с 4-й Excel — отдельные школы.
-                     */
+                    Set<String> importedSchoolNames = new HashSet<>();
+
                     for (int rowIndex = 3; rowIndex <= sheet.getLastRowNum(); rowIndex++) {
                         Row row = sheet.getRow(rowIndex);
 
@@ -272,26 +264,66 @@ public class ExcelImportService {
                             continue;
                         }
 
-                        String organizationName = cellText(row.getCell(0), evaluator).trim();
+                        String organizationName = normalizeOrganizationName(
+                                cellText(row.getCell(0), evaluator)
+                        );
 
                         if (organizationName.isBlank()
-                                        || organizationName.equalsIgnoreCase("Школа")) {
+                                || organizationName.equalsIgnoreCase("Школа")) {
                             continue;
                         }
 
-                        Map<String, Object> values = readMetrics(row, schoolMetrics, evaluator);
+                        Map<String, Object> values = readMetrics(
+                                row,
+                                schoolMetrics,
+                                evaluator
+                        );
 
                         if (values.values().stream().allMatch(Objects::isNull)) {
                             continue;
                         }
 
-                        EducationalOrganization organization = ensureOrganization(msu, organizationName);
+                        if (!importedSchoolNames.add(organizationKey(organizationName))) {
+                            throw new IllegalArgumentException(
+                                    "Лист МСУ «"
+                                            + msuName
+                                            + "»: школа «"
+                                            + organizationName
+                                            + "» повторяется в строке "
+                                            + (rowIndex + 1)
+                                            + "."
+                            );
+                        }
+
+                        EducationalOrganization organization = ensureOrganization(
+                                msu,
+                                organizationName
+                        );
 
                         schoolStatisticsList.add(
-                                new SchoolStatistics(snapshot, organization, values));
+                                new SchoolStatistics(snapshot, organization, values)
+                        );
 
                         schoolCount++;
                     }
+                }
+
+                if (msuNames.isEmpty()) {
+                    throw new IllegalArgumentException(
+                            "Не найдены листы МСУ в книге."
+                    );
+                }
+
+                if (schoolCount == 0) {
+                    throw new IllegalArgumentException(
+                            "В книге не найдены данные ни по одной школе."
+                    );
+                }
+
+                if (spoOrganizationCount == 0) {
+                    throw new IllegalArgumentException(
+                            "На листе «СПО» не найдены данные организаций."
+                    );
                 }
 
                 if (msuNames.isEmpty()) {
@@ -491,7 +523,9 @@ public class ExcelImportService {
 
             if (metric.percentage()
                     && value instanceof Number number
-                    && format.contains("%")) {
+                    && format.contains("%")
+                    && number.doubleValue() >= 0
+                    && number.doubleValue() <= 1) {
 
                 value = number.doubleValue() * 100.0;
             }
