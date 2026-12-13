@@ -355,12 +355,6 @@ public class ExcelImportService {
                     );
                 }
 
-                if (msuNames.isEmpty()) {
-                    throw new IllegalArgumentException(
-                            "Не найдены листы МСУ в книге."
-                    );
-                }
-
                 /*
                  * 11. Сохраняем подготовленные записи.
                  */
