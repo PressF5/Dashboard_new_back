@@ -55,6 +55,10 @@ public class PublicationImportService {
                 if (header == null || sheet.getLastRowNum() < 1 || !text(header.getCell(1)).toLowerCase(Locale.ROOT).contains("округ"))
                     throw new IllegalArgumentException("Структура файла не соответствует шаблону статистики публикаций.");
 
+                FormulaEvaluator evaluator = workbook
+                        .getCreationHelper()
+                        .createFormulaEvaluator();
+
                 ImportBatch batch = new ImportBatch();
                 batch.setSnapshotDate(snapshotDate);
                 batch.setOriginalFilename(filename);
@@ -89,10 +93,6 @@ public class PublicationImportService {
                             });
 
                     String code = text(row.getCell(0));
-
-                    FormulaEvaluator evaluator = workbook
-                            .getCreationHelper()
-                            .createFormulaEvaluator();
 
                     PublicationMsuStatistics statistics = new PublicationMsuStatistics();
                     statistics.setSnapshot(snapshot);

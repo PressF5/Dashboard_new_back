@@ -100,18 +100,38 @@ public class ApiController {
     }
 
     @PostMapping(value = "/admin/publications/import", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-    public ResponseEntity<?> uploadPublications(@RequestPart("file") MultipartFile file, @RequestParam("snapshotDate") @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate snapshotDate) {
+    public ResponseEntity<?> uploadPublications(
+            @RequestPart("file") MultipartFile file,
+            @RequestParam("snapshotDate")
+            @DateTimeFormat(iso = DateTimeFormat.ISO.DATE)
+            LocalDate snapshotDate) {
         try {
             return ResponseEntity.ok(publicationImportService.importWorkbook(file, snapshotDate));
         } catch (RuntimeException ex) {
-            String filename = file == null ? null : file.getOriginalFilename();
-            String message = ex.getMessage() == null ? "Неизвестная ошибка импорта" : ex.getMessage();
+            if (snapshotDate != null) {
+                String filename = file == null
+                        ? null
+                        : file.getOriginalFilename();
 
-            if (message.length() > 1800) {
-                message = message.substring(0, 1800);
+                String message = ex.getMessage() == null
+                        ? "Неизвестная ошибка импорта"
+                        : ex.getMessage();
+
+                if (message.length() > 1800) {
+                    message = message.substring(0, 1800);
+                }
+
+                try {
+                    importBatchService.recordFailure(
+                            snapshotDate,
+                            filename,
+                            "Публикации: " + message
+                    );
+                } catch (RuntimeException loggingException) {
+                    ex.addSuppressed(loggingException);
+                }
             }
 
-            importBatchService.recordFailure(snapshotDate, filename, "Публикации: " + message);
             throw ex;
         }
     }
