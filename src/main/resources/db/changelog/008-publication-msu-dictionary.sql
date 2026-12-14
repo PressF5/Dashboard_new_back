@@ -108,40 +108,22 @@ JOIN publication_msu pm ON pm.name = old_msu.name
 WHERE s.msu_id = old_msu.id
   AND NULLIF(TRIM(s.source_code), '') IS NULL;
 
--- Не допускаем потери строк при миграции.
-DO $$
-BEGIN
-    IF EXISTS (
-        SELECT 1
-        FROM publication_msu_statistics
-        WHERE publication_msu_id IS NULL
-    ) THEN
-        RAISE EXCEPTION
-            'Migration 008 aborted: some publication statistics have no publication_msu mapping';
-    END IF;
-
-    IF EXISTS (
-        SELECT 1
-        FROM publication_msu_statistics
-        GROUP BY snapshot_id, publication_msu_id
-        HAVING COUNT(*) > 1
-    ) THEN
-        RAISE EXCEPTION
-            'Migration 008 aborted: duplicate publication statistics for snapshot and publication MSU';
-    END IF;
-END $$;
-
+-- Проверка отсутствия непривязанных записей.
+-- При наличии NULL миграция остановится.
 ALTER TABLE publication_msu_statistics
     ALTER COLUMN publication_msu_id SET NOT NULL;
+
+-- Проверка уникальности статистики в рамках снимка.
+-- При наличии дубликатов PostgreSQL остановит миграцию.
+ALTER TABLE publication_msu_statistics
+    ADD CONSTRAINT uk_publication_snapshot_publication_msu
+    UNIQUE (snapshot_id, publication_msu_id);
+
 
 ALTER TABLE publication_msu_statistics
     ADD CONSTRAINT fk_publication_statistics_publication_msu
         FOREIGN KEY (publication_msu_id)
         REFERENCES publication_msu(id);
-
-ALTER TABLE publication_msu_statistics
-    ADD CONSTRAINT uk_publication_snapshot_publication_msu
-        UNIQUE (snapshot_id, publication_msu_id);
 
 CREATE INDEX idx_publication_statistics_publication_msu
     ON publication_msu_statistics(publication_msu_id);
