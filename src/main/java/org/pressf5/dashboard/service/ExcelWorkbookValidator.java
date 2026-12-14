@@ -70,20 +70,27 @@ public class ExcelWorkbookValidator {
     }
 
     public boolean isMsuSheet(Sheet sheet) {
+        return hasSchoolHeader(sheet);
+    }
+
+    private boolean hasSchoolHeader(Sheet sheet) {
         if (sheet == null) {
             return false;
         }
 
-        Row header = sheet.getRow(1);
+        // Поддерживаем оба варианта:
+        // A1:A2 объединены — заголовок находится в A1.
+        // Заголовок находится непосредственно в A2.
+        for (int rowIndex = 0; rowIndex <= 1; rowIndex++) {
+            Row row = sheet.getRow(rowIndex);
 
-        if (header == null) {
-            return false;
+            if (row != null
+                    && equals(cellText(row.getCell(0)), SCHOOL_HEADER)) {
+                return true;
+            }
         }
 
-        return equals(
-                cellText(header.getCell(0)),
-                SCHOOL_HEADER
-        );
+        return false;
     }
 
     private boolean isReservedSheet(String sheetName) {
@@ -117,7 +124,7 @@ public class ExcelWorkbookValidator {
             );
         }
 
-        if (!equals(cellText(header.getCell(0)), SCHOOL_HEADER)) {
+        if (!hasSchoolHeader(sheet)) {
             throw new IllegalArgumentException(
                     "На листе «" + sheetName
                             + "» в первом столбце ожидается заголовок «Школа»."
