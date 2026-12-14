@@ -2,12 +2,9 @@ package org.pressf5.dashboard.service;
 
 import lombok.AllArgsConstructor;
 import org.apache.poi.ss.usermodel.*;
-import org.pressf5.dashboard.entity.ImportBatch;
-import org.pressf5.dashboard.entity.Msu;
-import org.pressf5.dashboard.entity.PublicationMsuStatistics;
-import org.pressf5.dashboard.entity.PublicationSnapshot;
+import org.pressf5.dashboard.entity.*;
 import org.pressf5.dashboard.repository.ImportBatchRepository;
-import org.pressf5.dashboard.repository.MsuRepository;
+import org.pressf5.dashboard.repository.PublicationMsuRepository;
 import org.pressf5.dashboard.repository.PublicationMsuStatisticsRepository;
 import org.pressf5.dashboard.repository.PublicationSnapshotRepository;
 import org.pressf5.dashboard.status.ImportStatus;
@@ -28,7 +25,7 @@ public class PublicationImportService {
     private final ImportBatchRepository importBatchRepository;
     private final PublicationSnapshotRepository publicationSnapshotRepository;
     private final PublicationMsuStatisticsRepository publicationMsuStatisticsRepository;
-    private final MsuRepository msuRepository;
+    private final PublicationMsuRepository publicationMsuRepository;
 
     @Transactional
     public Map<String, Object> importWorkbook(MultipartFile upload, LocalDate snapshotDate) {
@@ -59,6 +56,8 @@ public class PublicationImportService {
                         .getCreationHelper()
                         .createFormulaEvaluator();
 
+                DataFormatter dataFormatter = new DataFormatter(Locale.ROOT);
+
                 ImportBatch batch = new ImportBatch();
                 batch.setSnapshotDate(snapshotDate);
                 batch.setOriginalFilename(filename);
@@ -82,32 +81,58 @@ public class PublicationImportService {
                     Row row = sheet.getRow(i);
                     if (row == null) continue;
                     String name = text(row.getCell(1));
-                    if (name.isBlank() || name.equals("-"))
-                        continue;
 
-                    Msu msu = msuRepository.findByName(name)
+                    if (name.isBlank() || name.equals("-")) {
+                        continue;
+                    }
+
+// Код берём через DataFormatter, чтобы не потерять ведущие нули
+// и учитывать формат ячейки Excel.
+                    String code = dataFormatter
+                            .formatCellValue(row.getCell(0), evaluator)
+                            .trim();
+
+                    if (code.isBlank() || code.equals("-")) {
+                        throw new IllegalArgumentException(
+                                "Не указан код МСУ в строке Excel: " + (i + 1)
+                        );
+                    }
+
+                    PublicationMsu publicationMsu = publicationMsuRepository
+                            .findBySourceCode(code)
                             .orElseGet(() -> {
-                                Msu newMsu = new Msu();
+                                PublicationMsu newMsu = new PublicationMsu();
+                                newMsu.setSourceCode(code);
                                 newMsu.setName(name);
-                                return msuRepository.save(newMsu);
+                                newMsu.setActive(true);
+                                return publicationMsuRepository.save(newMsu);
                             });
 
-                    String code = text(row.getCell(0));
+// Название может измениться, код остаётся прежним.
+                    if (!publicationMsu.getName().equals(name)) {
+                        publicationMsu.setName(name);
+                        publicationMsu = publicationMsuRepository.save(publicationMsu);
+                    }
 
                     PublicationMsuStatistics statistics = new PublicationMsuStatistics();
                     statistics.setSnapshot(snapshot);
-                    statistics.setMsu(msu);
-                    statistics.setSourceCode(code);
+                    statistics.setMsu(publicationMsu);
+
                     statistics.setSocialPublications(number(row.getCell(2)));
                     statistics.setWebsitePublications(number(row.getCell(3)));
                     statistics.setParentChatPublications(number(row.getCell(4)));
                     statistics.setThematicVideos(number(row.getCell(5)));
                     statistics.setPublicationReach(number(row.getCell(6)));
+
                     Double organizationsPercent = decimal(row.getCell(7), evaluator);
 
-                    statistics.setOrganizationsPercent(organizationsPercent == null ? null : BigDecimal.valueOf(organizationsPercent));
-                    statisticsList.add(statistics);
+                    statistics.setOrganizationsPercent(
+                            organizationsPercent == null
+                                    ? null
+                                    : BigDecimal.valueOf(organizationsPercent)
+                    );
 
+                    statisticsList.add(statistics);
                     count++;
                 }
                 if (count == 0)

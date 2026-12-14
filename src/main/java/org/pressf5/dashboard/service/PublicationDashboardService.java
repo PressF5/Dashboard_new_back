@@ -1,7 +1,9 @@
 package org.pressf5.dashboard.service;
 
 import lombok.AllArgsConstructor;
+import org.pressf5.dashboard.entity.PublicationMsu;
 import org.pressf5.dashboard.entity.PublicationSnapshot;
+import org.pressf5.dashboard.repository.PublicationMsuRepository;
 import org.pressf5.dashboard.repository.PublicationMsuStatisticsRepository;
 import org.pressf5.dashboard.repository.PublicationSnapshotRepository;
 import org.springframework.stereotype.Service;
@@ -19,19 +21,38 @@ public class PublicationDashboardService {
 
     private final PublicationSnapshotRepository publicationSnapshotRepository;
     private final PublicationMsuStatisticsRepository publicationMsuStatisticsRepository;
+    private final PublicationMsuRepository publicationMsuRepository;
 
     public List<Map<String, Object>> getDates() {
         return publicationSnapshotRepository.findAllByOrderBySnapshotDateDesc()
                 .stream()
-                .map(snapshot -> Map.<String, Object>of("date", snapshot.getSnapshotDate().toString()))
+                .map(snapshot -> Map.<String, Object>of(
+                        "date",
+                        snapshot.getSnapshotDate().toString()
+                ))
                 .toList();
     }
 
-    public Map<String, Object> getStatistics(LocalDate requestedDate, Long msuId) {
+    public List<Map<String, Object>> getMsuOptions() {
+        return publicationMsuRepository.findAllByActiveTrueOrderByNameAsc()
+                .stream()
+                .map(msu -> Map.<String, Object>of(
+                        "id", msu.getId(),
+                        "name", msu.getName()
+                ))
+                .toList();
+    }
+
+    public Map<String, Object> getStatistics(
+            LocalDate requestedDate,
+            Long msuId
+    ) {
         PublicationSnapshot snapshot;
 
         if (requestedDate == null) {
-            snapshot = publicationSnapshotRepository.findTopByOrderBySnapshotDateDesc().orElse(null);
+            snapshot = publicationSnapshotRepository
+                    .findTopByOrderBySnapshotDateDesc()
+                    .orElse(null);
 
             if (snapshot == null) {
                 return Map.of(
@@ -41,7 +62,9 @@ public class PublicationDashboardService {
                 );
             }
         } else {
-            snapshot = publicationSnapshotRepository.findBySnapshotDate(requestedDate).orElse(null);
+            snapshot = publicationSnapshotRepository
+                    .findBySnapshotDate(requestedDate)
+                    .orElse(null);
 
             if (snapshot == null) {
                 return Map.of(
@@ -53,15 +76,19 @@ public class PublicationDashboardService {
         }
 
         var statistics = msuId == null
-                ? publicationMsuStatisticsRepository.findAllBySnapshot_Id(snapshot.getId())
-                : publicationMsuStatisticsRepository.findAllBySnapshot_IdAndMsu_Id(snapshot.getId(), msuId);
+                ? publicationMsuStatisticsRepository
+                .findAllBySnapshot_Id(snapshot.getId())
+                : publicationMsuStatisticsRepository
+                .findAllBySnapshot_IdAndMsu_Id(snapshot.getId(), msuId);
 
         List<Map<String, Object>> metrics = statistics.stream()
                 .map(item -> {
+                    PublicationMsu msu = item.getMsu();
+
                     Map<String, Object> metric = new HashMap<>();
-                    metric.put("msuId", item.getMsu().getId());
-                    metric.put("name", item.getMsu().getName());
-                    metric.put("sourceCode", item.getSourceCode());
+                    metric.put("msuId", msu.getId());
+                    metric.put("name", msu.getName());
+                    metric.put("sourceCode", msu.getSourceCode());
                     metric.put("socialPublications", item.getSocialPublications());
                     metric.put("websitePublications", item.getWebsitePublications());
                     metric.put("parentChatPublications", item.getParentChatPublications());

@@ -156,4 +156,9 @@ public class ApiController {
     public Object spoStatistics(@RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date, @RequestParam(required = false) Long organizationId) {
         return dashboardService.getSpoStatistics(date, organizationId);
     }
+
+    @GetMapping("/publications/msu")
+    public Object publicationMsu() {
+        return publicationDashboardService.getMsuOptions();
+    }
 }

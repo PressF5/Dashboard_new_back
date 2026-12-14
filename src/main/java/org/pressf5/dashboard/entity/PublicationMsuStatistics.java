@@ -9,15 +9,7 @@ import lombok.Setter;
 import java.math.BigDecimal;
 
 @Entity
-@Table(
-        name = "publication_msu_statistics",
-        uniqueConstraints = {
-                @UniqueConstraint(
-                        name = "uk_publication_snapshot_msu",
-                        columnNames = {"snapshot_id", "msu_id"}
-                )
-        }
-)
+@Table(name = "publication_msu_statistics")
 @Getter
 @Setter
 @NoArgsConstructor
@@ -32,11 +24,8 @@ public class PublicationMsuStatistics {
     private PublicationSnapshot snapshot;
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "msu_id", nullable = false)
-    private Msu msu;
-
-    @Column(name = "source_code", length = 40)
-    private String sourceCode;
+    @JoinColumn(name = "publication_msu_id", nullable = false)
+    private PublicationMsu msu;
 
     @Column(name = "social_publications")
     private Long socialPublications;
