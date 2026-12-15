@@ -19,9 +19,6 @@ public class PublicationMsu {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @Column(name = "source_code", length = 40, unique = true)
-    private String sourceCode;
-
     @Column(name = "name", nullable = false, length = 200)
     private String name;
 

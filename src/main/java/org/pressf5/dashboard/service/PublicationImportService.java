@@ -5,6 +5,7 @@ import org.apache.poi.ss.usermodel.*;
 import org.pressf5.dashboard.entity.*;
 import org.pressf5.dashboard.repository.ImportBatchRepository;
 import org.pressf5.dashboard.repository.PublicationMsuRepository;
+import org.pressf5.dashboard.repository.PublicationMsuSourceCodeRepository;
 import org.pressf5.dashboard.repository.PublicationMsuStatisticsRepository;
 import org.pressf5.dashboard.repository.PublicationSnapshotRepository;
 import org.pressf5.dashboard.status.ImportStatus;
@@ -22,35 +23,67 @@ import java.util.*;
 @Service
 @AllArgsConstructor
 public class PublicationImportService {
+
     private final ImportBatchRepository importBatchRepository;
     private final PublicationSnapshotRepository publicationSnapshotRepository;
     private final PublicationMsuStatisticsRepository publicationMsuStatisticsRepository;
     private final PublicationMsuRepository publicationMsuRepository;
+    private final PublicationMsuSourceCodeRepository publicationMsuSourceCodeRepository;
 
     @Transactional
-    public Map<String, Object> importWorkbook(MultipartFile upload, LocalDate snapshotDate) {
+    public Map<String, Object> importWorkbook(
+            MultipartFile upload,
+            LocalDate snapshotDate
+    ) {
         if (snapshotDate == null) {
             throw new IllegalArgumentException("Выберите дату статистики.");
         }
 
-        if (upload == null || upload.isEmpty()) throw new IllegalArgumentException("Выберите Excel-файл.");
-        String filename = Optional.ofNullable(upload.getOriginalFilename()).orElse("publications.xlsx");
+        if (upload == null || upload.isEmpty()) {
+            throw new IllegalArgumentException("Выберите Excel-файл.");
+        }
+
+        String filename = Optional.ofNullable(upload.getOriginalFilename())
+                .orElse("publications.xlsx");
+
         if (filename.length() > 255) {
             filename = filename.substring(filename.length() - 255);
         }
+
         String lower = filename.toLowerCase(Locale.ROOT);
-        if (!lower.endsWith(".xlsx") && !lower.endsWith(".xls"))
+
+        if (!lower.endsWith(".xlsx") && !lower.endsWith(".xls")) {
             throw new IllegalArgumentException("Поддерживаются файлы .xlsx и .xls.");
+        }
 
         Path temp = null;
+
         try {
-            temp = Files.createTempFile("publication-statistics-", lower.endsWith(".xls") ? ".xls" : ".xlsx");
+            temp = Files.createTempFile(
+                    "publication-statistics-",
+                    lower.endsWith(".xls") ? ".xls" : ".xlsx"
+            );
+
             upload.transferTo(temp);
-            try (InputStream in = Files.newInputStream(temp); Workbook workbook = WorkbookFactory.create(in)) {
+
+            try (
+                    InputStream in = Files.newInputStream(temp);
+                    Workbook workbook = WorkbookFactory.create(in)
+            ) {
                 Sheet sheet = workbook.getSheetAt(0);
                 Row header = sheet.getRow(0);
-                if (header == null || sheet.getLastRowNum() < 1 || !text(header.getCell(1)).toLowerCase(Locale.ROOT).contains("округ"))
-                    throw new IllegalArgumentException("Структура файла не соответствует шаблону статистики публикаций.");
+
+                if (
+                        header == null
+                                || sheet.getLastRowNum() < 1
+                                || !text(header.getCell(1))
+                                .toLowerCase(Locale.ROOT)
+                                .contains("округ")
+                ) {
+                    throw new IllegalArgumentException(
+                            "Структура файла не соответствует шаблону статистики публикаций."
+                    );
+                }
 
                 FormulaEvaluator evaluator = workbook
                         .getCreationHelper()
@@ -63,31 +96,44 @@ public class PublicationImportService {
                 batch.setOriginalFilename(filename);
                 batch.setStatus(ImportStatus.PROCESSING);
                 batch.setMessage("Импорт публикаций");
+
                 batch = importBatchRepository.save(batch);
                 Long batchId = batch.getId();
 
-                PublicationSnapshot snapshot = publicationSnapshotRepository.findBySnapshotDate(snapshotDate).orElseGet(PublicationSnapshot::new);
+                PublicationSnapshot snapshot = publicationSnapshotRepository
+                        .findBySnapshotDate(snapshotDate)
+                        .orElseGet(PublicationSnapshot::new);
+
                 snapshot.setSnapshotDate(snapshotDate);
                 snapshot.setSourceImport(batch);
+
                 snapshot = publicationSnapshotRepository.save(snapshot);
+
                 Long snapshotId = snapshot.getId();
 
-                publicationMsuStatisticsRepository.deleteAllBySnapshot_Id(snapshotId);
+                publicationMsuStatisticsRepository
+                        .deleteAllBySnapshot_Id(snapshotId);
 
                 int count = 0;
-                List<PublicationMsuStatistics> statisticsList = new ArrayList<>();
+
+                List<PublicationMsuStatistics> statisticsList =
+                        new ArrayList<>();
 
                 for (int i = 1; i <= sheet.getLastRowNum(); i++) {
                     Row row = sheet.getRow(i);
-                    if (row == null) continue;
-                    String name = text(row.getCell(1));
+
+                    if (row == null) {
+                        continue;
+                    }
+
+                    String name = normalizeName(text(row.getCell(1)));
 
                     if (name.isBlank() || name.equals("-")) {
                         continue;
                     }
 
-// Код берём через DataFormatter, чтобы не потерять ведущие нули
-// и учитывать формат ячейки Excel.
+                    // DataFormatter сохраняет формат отображения ячейки,
+                    // в том числе ведущие нули в кодах.
                     String code = dataFormatter
                             .formatCellValue(row.getCell(0), evaluator)
                             .trim();
@@ -98,23 +144,12 @@ public class PublicationImportService {
                         );
                     }
 
-                    PublicationMsu publicationMsu = publicationMsuRepository
-                            .findBySourceCode(code)
-                            .orElseGet(() -> {
-                                PublicationMsu newMsu = new PublicationMsu();
-                                newMsu.setSourceCode(code);
-                                newMsu.setName(name);
-                                newMsu.setActive(true);
-                                return publicationMsuRepository.save(newMsu);
-                            });
+                    PublicationMsu publicationMsu =
+                            resolvePublicationMsu(code, name);
 
-// Название может измениться, код остаётся прежним.
-                    if (!publicationMsu.getName().equals(name)) {
-                        publicationMsu.setName(name);
-                        publicationMsu = publicationMsuRepository.save(publicationMsu);
-                    }
+                    PublicationMsuStatistics statistics =
+                            new PublicationMsuStatistics();
 
-                    PublicationMsuStatistics statistics = new PublicationMsuStatistics();
                     statistics.setSnapshot(snapshot);
                     statistics.setMsu(publicationMsu);
 
@@ -124,7 +159,10 @@ public class PublicationImportService {
                     statistics.setThematicVideos(number(row.getCell(5)));
                     statistics.setPublicationReach(number(row.getCell(6)));
 
-                    Double organizationsPercent = decimal(row.getCell(7), evaluator);
+                    Double organizationsPercent = decimal(
+                            row.getCell(7),
+                            evaluator
+                    );
 
                     statistics.setOrganizationsPercent(
                             organizationsPercent == null
@@ -135,53 +173,166 @@ public class PublicationImportService {
                     statisticsList.add(statistics);
                     count++;
                 }
-                if (count == 0)
-                    throw new IllegalArgumentException("В файле не найдены строки с данными по МСУ.");
+
+                if (count == 0) {
+                    throw new IllegalArgumentException(
+                            "В файле не найдены строки с данными по МСУ."
+                    );
+                }
+
                 publicationMsuStatisticsRepository.saveAll(statisticsList);
 
                 batch.setStatus(ImportStatus.SUCCESS);
                 batch.setMessage("Импорт публикаций завершён");
                 batch.setSchoolsRead(count);
                 batch.setCreatedOrUpdatedMsu(count);
+
                 importBatchRepository.save(batch);
 
-                return Map.of("batchId", batchId,
+                return Map.of(
+                        "batchId", batchId,
                         "snapshotDate", snapshotDate.toString(),
                         "status", "SUCCESS",
                         "msuCount", count,
-                        "message", "Статистика публикаций импортирована.");
+                        "message", "Статистика публикаций импортирована."
+                );
             }
         } catch (IllegalArgumentException ex) {
             throw ex;
         } catch (Exception ex) {
-            throw new IllegalArgumentException("Не удалось обработать файл публикаций: " + (ex.getMessage() == null ? "ошибка чтения" : ex.getMessage()), ex);
+            throw new IllegalArgumentException(
+                    "Не удалось обработать файл публикаций: "
+                            + (ex.getMessage() == null
+                            ? "ошибка чтения"
+                            : ex.getMessage()),
+                    ex
+            );
         } finally {
-            if (temp != null) try {
-                Files.deleteIfExists(temp);
-            } catch (Exception ignored) {
+            if (temp != null) {
+                try {
+                    Files.deleteIfExists(temp);
+                } catch (Exception ignored) {
+                }
             }
         }
     }
 
+    private PublicationMsu resolvePublicationMsu(
+            String sourceCode,
+            String name
+    ) {
+        Optional<PublicationMsuSourceCode> existingCode =
+                publicationMsuSourceCodeRepository.findBySourceCode(sourceCode);
+
+        if (existingCode.isPresent()) {
+            PublicationMsu publicationMsu =
+                    existingCode.get().getPublicationMsu();
+
+            updateMsuNameIfNeeded(publicationMsu, name, sourceCode);
+
+            return publicationMsu;
+        }
+
+        PublicationMsu publicationMsu = publicationMsuRepository
+                .findByNormalizedName(name)
+                .orElseGet(() -> {
+                    PublicationMsu newMsu = new PublicationMsu();
+                    newMsu.setName(name);
+                    newMsu.setActive(true);
+
+                    return publicationMsuRepository.save(newMsu);
+                });
+
+        PublicationMsuSourceCode mapping = new PublicationMsuSourceCode();
+        mapping.setPublicationMsu(publicationMsu);
+        mapping.setSourceCode(sourceCode);
+
+        publicationMsuSourceCodeRepository.save(mapping);
+
+        return publicationMsu;
+    }
+
+    private void updateMsuNameIfNeeded(
+            PublicationMsu publicationMsu,
+            String newName,
+            String sourceCode
+    ) {
+        if (normalizeName(publicationMsu.getName())
+                .equalsIgnoreCase(normalizeName(newName))) {
+            return;
+        }
+
+        Optional<PublicationMsu> anotherMsu =
+                publicationMsuRepository.findByNormalizedName(newName);
+
+        if (
+                anotherMsu.isPresent()
+                        && !anotherMsu.get().getId().equals(publicationMsu.getId())
+        ) {
+            throw new IllegalArgumentException(
+                    "Код МСУ " + sourceCode
+                            + " уже связан с названием «"
+                            + publicationMsu.getName()
+                            + "», но в файле указано «"
+                            + newName
+                            + "». Новое название уже связано с другим МСУ."
+            );
+        }
+
+        publicationMsu.setName(normalizeName(newName));
+        publicationMsuRepository.save(publicationMsu);
+    }
+
+    private String normalizeName(String value) {
+        if (value == null) {
+            return "";
+        }
+
+        return value.trim().replaceAll("\\s+", " ");
+    }
+
     private String text(Cell cell) {
-        if (cell == null) return "";
-        if (cell.getCellType() == CellType.STRING)
-            return Optional.ofNullable(cell.getStringCellValue()).orElse("").trim();
-        if (cell.getCellType() == CellType.NUMERIC) return String.valueOf((long) cell.getNumericCellValue());
+        if (cell == null) {
+            return "";
+        }
+
+        if (cell.getCellType() == CellType.STRING) {
+            return Optional.ofNullable(cell.getStringCellValue())
+                    .orElse("")
+                    .trim();
+        }
+
+        if (cell.getCellType() == CellType.NUMERIC) {
+            return String.valueOf((long) cell.getNumericCellValue());
+        }
+
         return "";
     }
 
     private Long number(Cell cell) {
-        String s = text(cell).replace(" ", "").replace(",", ".");
-        if (s.isBlank() || s.equals("-") || s.equals("—")) return null;
+        String value = text(cell)
+                .replace(" ", "")
+                .replace(",", ".");
+
+        if (
+                value.isBlank()
+                        || value.equals("-")
+                        || value.equals("—")
+        ) {
+            return null;
+        }
+
         try {
-            return (long) Double.parseDouble(s);
-        } catch (NumberFormatException e) {
+            return (long) Double.parseDouble(value);
+        } catch (NumberFormatException ex) {
             return null;
         }
     }
 
-    private Double decimal(Cell cell, FormulaEvaluator evaluator) {
+    private Double decimal(
+            Cell cell,
+            FormulaEvaluator evaluator
+    ) {
         if (cell == null) {
             return null;
         }
@@ -199,9 +350,7 @@ public class PublicationImportService {
 
             return switch (evaluated.getCellType()) {
                 case NUMERIC -> evaluated.getNumberValue();
-
                 case STRING -> parseDecimal(evaluated.getStringValue());
-
                 case BLANK, _NONE -> null;
 
                 case ERROR -> throw new IllegalArgumentException(
@@ -230,9 +379,11 @@ public class PublicationImportService {
                 .replace(" ", "")
                 .replace(",", ".");
 
-        if (normalized.isBlank()
-                || normalized.equals("-")
-                || normalized.equals("—")) {
+        if (
+                normalized.isBlank()
+                        || normalized.equals("-")
+                        || normalized.equals("—")
+        ) {
             return null;
         }
 

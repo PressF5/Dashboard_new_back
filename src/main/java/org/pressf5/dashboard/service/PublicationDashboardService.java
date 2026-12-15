@@ -88,7 +88,6 @@ public class PublicationDashboardService {
                     Map<String, Object> metric = new HashMap<>();
                     metric.put("msuId", msu.getId());
                     metric.put("name", msu.getName());
-                    metric.put("sourceCode", msu.getSourceCode());
                     metric.put("socialPublications", item.getSocialPublications());
                     metric.put("websitePublications", item.getWebsitePublications());
                     metric.put("parentChatPublications", item.getParentChatPublications());
