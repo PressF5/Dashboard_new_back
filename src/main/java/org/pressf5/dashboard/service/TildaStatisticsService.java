@@ -41,6 +41,22 @@ public class TildaStatisticsService {
             .toList();
     }
 
+    public List<Map<String, Object>> getUploads(String username) {
+        AdminUser uploader = findAdmin(username);
+        return snapshotRepository.findAllByUploadedBy_IdOrderBySnapshotDateDesc(uploader.getId()).stream()
+            .map(snapshot -> {
+                List<TildaStatisticsItem> items = itemRepository
+                    .findAllBySnapshot_IdOrderBySubject_DisplayOrderAscSubject_NameAsc(snapshot.getId());
+                Map<String, Object> row = new LinkedHashMap<>();
+                row.put("snapshotDate", snapshot.getSnapshotDate().toString());
+                row.put("fileName", snapshot.getOriginalFilename());
+                row.put("uploadedAt", snapshot.getUploadedAt().toString());
+                row.put("subjectCount", items.size());
+                row.put("totalViews", items.stream().mapToLong(TildaStatisticsItem::getViews).sum());
+                return row;
+            }).toList();
+    }
+
     public Map<String, Object> getStatistics(LocalDate requestedDate, String username) {
         TildaStatisticsSnapshot snapshot;
         if (username == null || username.isBlank()) {
