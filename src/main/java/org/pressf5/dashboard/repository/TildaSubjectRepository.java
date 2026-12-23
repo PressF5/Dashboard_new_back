@@ -10,4 +10,5 @@ public interface TildaSubjectRepository extends JpaRepository<TildaSubject, Long
     List<TildaSubject> findAllByOrderByDisplayOrderAscNameAsc();
     List<TildaSubject> findAllByActiveTrueOrderByDisplayOrderAscNameAsc();
     Optional<TildaSubject> findByNameIgnoreCase(String name);
+    Optional<TildaSubject> findByPageUrlIgnoreCase(String pageUrl);
 }
