@@ -2,9 +2,11 @@ package org.pressf5.dashboard.service;
 
 import lombok.RequiredArgsConstructor;
 import org.apache.poi.ss.usermodel.*;
+import org.pressf5.dashboard.entity.AdminUser;
 import org.pressf5.dashboard.entity.TildaStatisticsItem;
 import org.pressf5.dashboard.entity.TildaStatisticsSnapshot;
 import org.pressf5.dashboard.entity.TildaSubject;
+import org.pressf5.dashboard.repository.AdminUserRepository;
 import org.pressf5.dashboard.repository.TildaStatisticsItemRepository;
 import org.pressf5.dashboard.repository.TildaStatisticsSnapshotRepository;
 import org.pressf5.dashboard.repository.TildaSubjectRepository;
@@ -25,21 +27,35 @@ public class TildaStatisticsService {
     private final TildaSubjectRepository subjectRepository;
     private final TildaStatisticsSnapshotRepository snapshotRepository;
     private final TildaStatisticsItemRepository itemRepository;
+    private final AdminUserRepository adminUserRepository;
 
-    public List<Map<String, Object>> getDates() {
-        return snapshotRepository.findAllByOrderBySnapshotDateDesc().stream()
+    public List<Map<String, Object>> getDates(String username) {
+        List<TildaStatisticsSnapshot> snapshots = username == null || username.isBlank()
+            ? snapshotRepository.findAllByOrderBySnapshotDateDesc()
+            : snapshotRepository.findAllByUploadedBy_IdOrderBySnapshotDateDesc(findAdmin(username).getId());
+
+        return snapshots.stream()
             .map(snapshot -> Map.<String, Object>of("date", snapshot.getSnapshotDate().toString()))
             .toList();
     }
 
-    public Map<String, Object> getStatistics(LocalDate requestedDate) {
-        TildaStatisticsSnapshot snapshot = requestedDate == null
-            ? snapshotRepository.findTopByOrderBySnapshotDateDesc().orElse(null)
-            : snapshotRepository.findBySnapshotDate(requestedDate).orElse(null);
+    public Map<String, Object> getStatistics(LocalDate requestedDate, String username) {
+        TildaStatisticsSnapshot snapshot;
+        if (username == null || username.isBlank()) {
+            snapshot = requestedDate == null
+                ? snapshotRepository.findTopByOrderBySnapshotDateDesc().orElse(null)
+                : snapshotRepository.findBySnapshotDate(requestedDate).orElse(null);
+        } else {
+            Long adminId = findAdmin(username).getId();
+            snapshot = requestedDate == null
+                ? snapshotRepository.findTopByUploadedBy_IdOrderBySnapshotDateDesc(adminId).orElse(null)
+                : snapshotRepository.findByUploadedBy_IdAndSnapshotDate(adminId, requestedDate).orElse(null);
+        }
 
         if (snapshot == null) {
             return Map.of("date", requestedDate == null ? "" : requestedDate.toString(),
-                "metrics", List.of(), "totalViews", 0L, "message", "Нет загруженной статистики Тильды");
+                "metrics", List.of(), "totalViews", 0L, "subjectCount", 0,
+                "message", "Нет загруженной статистики «УспешныйЕГЭ»");
         }
 
         List<Map<String, Object>> metrics = itemRepository
@@ -72,7 +88,6 @@ public class TildaStatisticsService {
         List<TildaSubject> subjects = includeInactive
             ? subjectRepository.findAllByOrderByDisplayOrderAscNameAsc()
             : subjectRepository.findAllByActiveTrueOrderByDisplayOrderAscNameAsc();
-
         return subjects.stream().map(this::subjectMap).toList();
     }
 
@@ -80,11 +95,7 @@ public class TildaStatisticsService {
     public Map<String, Object> saveSubject(Long id, String name, String pageUrl, boolean active, Integer displayOrder) {
         String normalizedName = normalize(name);
         String normalizedUrl = normalize(pageUrl);
-        if (normalizedName.isBlank()) throw new IllegalArgumentException("Укажите название предмета.");
-        if (normalizedUrl.isBlank()) throw new IllegalArgumentException("Укажите ссылку на страницу.");
-        if (!normalizedUrl.startsWith("/") && !normalizedUrl.startsWith("https://") && !normalizedUrl.startsWith("http://")) {
-            throw new IllegalArgumentException("Ссылка должна начинаться с / или содержать полный http(s)-адрес.");
-        }
+        validateSubject(normalizedName, normalizedUrl);
 
         TildaSubject subject = id == null
             ? new TildaSubject()
@@ -104,11 +115,12 @@ public class TildaStatisticsService {
     }
 
     @Transactional
-    public Map<String, Object> importWorkbook(MultipartFile upload, LocalDate snapshotDate) {
+    public Map<String, Object> importWorkbook(MultipartFile upload, LocalDate snapshotDate, String username) {
         if (snapshotDate == null) throw new IllegalArgumentException("Выберите дату статистики.");
         if (upload == null || upload.isEmpty()) throw new IllegalArgumentException("Выберите Excel-файл.");
+        AdminUser uploader = findAdmin(username);
 
-        String filename = Optional.ofNullable(upload.getOriginalFilename()).orElse("tilda-statistics.xlsx");
+        String filename = Optional.ofNullable(upload.getOriginalFilename()).orElse("successful-ege.xlsx");
         if (filename.length() > 255) filename = filename.substring(filename.length() - 255);
         String lower = filename.toLowerCase(Locale.ROOT);
         if (!lower.endsWith(".xlsx") && !lower.endsWith(".xls")) {
@@ -137,30 +149,31 @@ public class TildaStatisticsService {
                     if (value.equals("просмотры")) columns.put("views", c);
                 }
                 if (!columns.keySet().containsAll(List.of("name", "url", "views"))) {
-                    throw new IllegalArgumentException("Структура файла не соответствует шаблону статистики Тильды. Ожидаются столбцы: «название предмета», «страница/ссылка», «просмотры».");
+                    throw new IllegalArgumentException("Структура файла не соответствует шаблону статистики. Ожидаются столбцы: «название предмета», «страница/ссылка», «просмотры».");
                 }
 
                 Map<Long, Long> imported = new LinkedHashMap<>();
-                Set<String> seenNames = new HashSet<>();
+                Set<String> seenKeys = new HashSet<>();
+                int displayOrder = 0;
+
                 for (int rowIndex = 1; rowIndex <= sheet.getLastRowNum(); rowIndex++) {
                     Row row = sheet.getRow(rowIndex);
                     if (row == null) continue;
+
                     String name = normalize(formatter.formatCellValue(row.getCell(columns.get("name")), evaluator));
-                    if (name.isBlank()) continue;
-                    if (!seenNames.add(name.toLowerCase(Locale.ROOT))) {
-                        throw new IllegalArgumentException("Предмет «" + name + "» повторяется в строке " + (rowIndex + 1) + ".");
-                    }
-
-                    TildaSubject subject = subjectRepository.findByNameIgnoreCase(name)
-                        .orElseThrow(() -> new IllegalArgumentException("Предмет «" + name + "» отсутствует в справочнике. Сначала добавьте его в справочник Tilda."));
-
                     String fileUrl = normalize(formatter.formatCellValue(row.getCell(columns.get("url")), evaluator));
-                    if (!fileUrl.isBlank() && !fileUrl.equals(subject.getPageUrl())) {
-                        throw new IllegalArgumentException("Ссылка для предмета «" + name + "» отличается от справочника. Обновите ссылку в справочнике и повторите загрузку.");
+                    if (name.isBlank() && fileUrl.isBlank()) continue;
+                    if (name.isBlank()) throw new IllegalArgumentException("Не указано название предмета в строке " + (rowIndex + 1) + ".");
+                    if (fileUrl.isBlank()) throw new IllegalArgumentException("Не указана ссылка для предмета «" + name + "» в строке " + (rowIndex + 1) + ".");
+                    validateSubject(name, fileUrl);
+
+                    String duplicateKey = fileUrl.toLowerCase(Locale.ROOT);
+                    if (!seenKeys.add(duplicateKey)) {
+                        throw new IllegalArgumentException("Ссылка «" + fileUrl + "» повторяется в строке " + (rowIndex + 1) + ".");
                     }
 
                     String viewsText = normalize(formatter.formatCellValue(row.getCell(columns.get("views")), evaluator))
-                        .replace(" ", "").replace(",", ".");
+                        .replace(" ", "").replace("\u00a0", "").replace(",", ".");
                     long views;
                     try {
                         double parsed = Double.parseDouble(viewsText);
@@ -169,32 +182,45 @@ public class TildaStatisticsService {
                     } catch (NumberFormatException ex) {
                         throw new IllegalArgumentException("Некорректное количество просмотров для предмета «" + name + "» в строке " + (rowIndex + 1) + ".");
                     }
+
+                    TildaSubject subject = subjectRepository.findByPageUrlIgnoreCase(fileUrl)
+                        .or(() -> subjectRepository.findByNameIgnoreCase(name))
+                        .orElseGet(TildaSubject::new);
+
+                    subjectRepository.findByNameIgnoreCase(name).ifPresent(existing -> {
+                        if (subject.getId() == null || !existing.getId().equals(subject.getId())) {
+                            throw new IllegalArgumentException("Название «" + name + "» уже связано с другой страницей. Проверьте справочник и файл.");
+                        }
+                    });
+
+                    subject.setName(name);
+                    subject.setPageUrl(fileUrl);
+                    subject.setActive(true);
+                    if (subject.getDisplayOrder() == null || subject.getId() == null) subject.setDisplayOrder(displayOrder);
+                    subject = subjectRepository.save(subject);
                     imported.put(subject.getId(), views);
+                    displayOrder++;
                 }
 
                 if (imported.isEmpty()) throw new IllegalArgumentException("В файле не найдены строки статистики.");
 
-                List<TildaSubject> activeSubjects = subjectRepository.findAllByActiveTrueOrderByDisplayOrderAscNameAsc();
-                List<String> missing = activeSubjects.stream()
-                    .filter(subject -> !imported.containsKey(subject.getId()))
-                    .map(TildaSubject::getName).toList();
-                if (!missing.isEmpty()) {
-                    throw new IllegalArgumentException("В файле отсутствуют предметы из справочника: " + String.join(", ", missing));
-                }
-
-                TildaStatisticsSnapshot snapshot = snapshotRepository.findBySnapshotDate(snapshotDate)
+                TildaStatisticsSnapshot snapshot = snapshotRepository
+                    .findByUploadedBy_IdAndSnapshotDate(uploader.getId(), snapshotDate)
                     .orElseGet(TildaStatisticsSnapshot::new);
                 snapshot.setSnapshotDate(snapshotDate);
+                snapshot.setUploadedBy(uploader);
                 snapshot.setOriginalFilename(filename);
                 snapshot = snapshotRepository.save(snapshot);
 
                 itemRepository.deleteAllBySnapshotId(snapshot.getId());
                 List<TildaStatisticsItem> items = new ArrayList<>();
-                for (TildaSubject subject : activeSubjects) {
+                for (Map.Entry<Long, Long> entry : imported.entrySet()) {
+                    TildaSubject subject = subjectRepository.findById(entry.getKey())
+                        .orElseThrow(() -> new IllegalStateException("Предмет не найден после сохранения."));
                     TildaStatisticsItem item = new TildaStatisticsItem();
                     item.setSnapshot(snapshot);
                     item.setSubject(subject);
-                    item.setViews(imported.get(subject.getId()));
+                    item.setViews(entry.getValue());
                     items.add(item);
                 }
                 itemRepository.saveAll(items);
@@ -202,17 +228,31 @@ public class TildaStatisticsService {
                 long totalViews = items.stream().mapToLong(TildaStatisticsItem::getViews).sum();
                 return Map.of("snapshotDate", snapshotDate.toString(), "fileName", filename,
                     "subjectCount", items.size(), "totalViews", totalViews,
-                    "message", "Статистика Тильды успешно загружена.");
+                    "message", "Статистика «УспешныйЕГЭ» успешно загружена.");
             }
         } catch (IllegalArgumentException ex) {
             throw ex;
         } catch (Exception ex) {
-            throw new IllegalArgumentException("Не удалось обработать файл статистики Тильды: " +
+            throw new IllegalArgumentException("Не удалось обработать файл статистики: " +
                 (ex.getMessage() == null ? "ошибка чтения" : ex.getMessage()), ex);
         } finally {
             if (temp != null) {
                 try { Files.deleteIfExists(temp); } catch (Exception ignored) { }
             }
+        }
+    }
+
+    private AdminUser findAdmin(String username) {
+        if (username == null || username.isBlank()) throw new IllegalArgumentException("Не удалось определить администратора загрузки.");
+        return adminUserRepository.findByUsernameIgnoreCase(username)
+            .orElseThrow(() -> new IllegalArgumentException("Администратор не найден."));
+    }
+
+    private void validateSubject(String name, String url) {
+        if (name == null || name.isBlank()) throw new IllegalArgumentException("Укажите название предмета.");
+        if (url == null || url.isBlank()) throw new IllegalArgumentException("Укажите ссылку на страницу.");
+        if (!url.startsWith("/") && !url.startsWith("https://") && !url.startsWith("http://")) {
+            throw new IllegalArgumentException("Ссылка должна начинаться с / или содержать полный http(s)-адрес.");
         }
     }
 
