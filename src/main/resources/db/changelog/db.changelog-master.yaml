@@ -29,3 +29,6 @@ databaseChangeLog:
 
   - include:
       file: db/changelog/010-tilda-statistics.sql
+
+  - include:
+      file: db/changelog/011-tilda-admin-ownership.sql
