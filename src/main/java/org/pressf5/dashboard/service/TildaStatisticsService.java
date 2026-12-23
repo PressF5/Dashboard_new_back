@@ -35,7 +35,9 @@ public class TildaStatisticsService {
             : snapshotRepository.findAllByUploadedBy_IdOrderBySnapshotDateDesc(findAdmin(username).getId());
 
         return snapshots.stream()
-            .map(snapshot -> Map.<String, Object>of("date", snapshot.getSnapshotDate().toString()))
+            .map(TildaStatisticsSnapshot::getSnapshotDate)
+            .distinct()
+            .map(date -> Map.<String, Object>of("date", date.toString()))
             .toList();
     }
 
@@ -43,8 +45,8 @@ public class TildaStatisticsService {
         TildaStatisticsSnapshot snapshot;
         if (username == null || username.isBlank()) {
             snapshot = requestedDate == null
-                ? snapshotRepository.findTopByOrderBySnapshotDateDesc().orElse(null)
-                : snapshotRepository.findBySnapshotDate(requestedDate).orElse(null);
+                ? snapshotRepository.findTopByOrderBySnapshotDateDescUploadedAtDesc().orElse(null)
+                : snapshotRepository.findTopBySnapshotDateOrderByUploadedAtDesc(requestedDate).orElse(null);
         } else {
             Long adminId = findAdmin(username).getId();
             snapshot = requestedDate == null
