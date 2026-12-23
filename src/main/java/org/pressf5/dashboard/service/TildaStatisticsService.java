@@ -86,36 +86,6 @@ public class TildaStatisticsService {
         return result;
     }
 
-    public List<Map<String, Object>> getSubjects(boolean includeInactive) {
-        List<TildaSubject> subjects = includeInactive
-            ? subjectRepository.findAllByOrderByDisplayOrderAscNameAsc()
-            : subjectRepository.findAllByActiveTrueOrderByDisplayOrderAscNameAsc();
-        return subjects.stream().map(this::subjectMap).toList();
-    }
-
-    @Transactional
-    public Map<String, Object> saveSubject(Long id, String name, String pageUrl, boolean active, Integer displayOrder) {
-        String normalizedName = normalize(name);
-        String normalizedUrl = normalize(pageUrl);
-        validateSubject(normalizedName, normalizedUrl);
-
-        TildaSubject subject = id == null
-            ? new TildaSubject()
-            : subjectRepository.findById(id).orElseThrow(() -> new IllegalArgumentException("Предмет не найден."));
-
-        subjectRepository.findByNameIgnoreCase(normalizedName).ifPresent(existing -> {
-            if (!existing.getId().equals(subject.getId())) {
-                throw new IllegalArgumentException("Предмет с таким названием уже существует.");
-            }
-        });
-
-        subject.setName(normalizedName);
-        subject.setPageUrl(normalizedUrl);
-        subject.setActive(active);
-        subject.setDisplayOrder(displayOrder == null ? 0 : displayOrder);
-        return subjectMap(subjectRepository.save(subject));
-    }
-
     @Transactional
     public Map<String, Object> importWorkbook(MultipartFile upload, LocalDate snapshotDate, String username) {
         if (snapshotDate == null) throw new IllegalArgumentException("Выберите дату статистики.");
@@ -258,16 +228,6 @@ public class TildaStatisticsService {
         if (!url.startsWith("/") && !url.startsWith("https://") && !url.startsWith("http://")) {
             throw new IllegalArgumentException("Ссылка должна начинаться с / или содержать полный http(s)-адрес.");
         }
-    }
-
-    private Map<String, Object> subjectMap(TildaSubject subject) {
-        Map<String, Object> row = new LinkedHashMap<>();
-        row.put("id", subject.getId());
-        row.put("name", subject.getName());
-        row.put("pageUrl", subject.getPageUrl());
-        row.put("active", subject.isActive());
-        row.put("displayOrder", subject.getDisplayOrder());
-        return row;
     }
 
     private String normalize(String value) {
