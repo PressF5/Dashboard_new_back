@@ -5,6 +5,7 @@ import org.pressf5.dashboard.service.TildaStatisticsService;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -17,14 +18,16 @@ public class TildaStatisticsController {
     private final TildaStatisticsService service;
 
     @GetMapping("/api/tilda/dates")
-    public Object dates() {
-        return service.getDates();
+    public Object dates(@org.springframework.security.core.annotation.AuthenticationPrincipal Jwt jwt) {
+        return service.getDates(jwt == null ? null : jwt.getSubject());
     }
 
     @GetMapping("/api/tilda/statistics")
-    public Object statistics(@RequestParam(required = false)
-        @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date) {
-        return service.getStatistics(date);
+    public Object statistics(
+        @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
+        @org.springframework.security.core.annotation.AuthenticationPrincipal Jwt jwt
+    ) {
+        return service.getStatistics(date, jwt == null ? null : jwt.getSubject());
     }
 
     @GetMapping("/api/tilda/subjects")
@@ -38,9 +41,13 @@ public class TildaStatisticsController {
     }
 
     @PostMapping(value = "/api/admin/tilda/import", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-    public ResponseEntity<?> upload(@RequestPart("file") MultipartFile file,
-        @RequestParam("snapshotDate") @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate snapshotDate) {
-        return ResponseEntity.ok(service.importWorkbook(file, snapshotDate));
+    public ResponseEntity<?> upload(
+        @RequestPart("file") MultipartFile file,
+        @RequestParam("snapshotDate") @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate snapshotDate,
+        @org.springframework.security.core.annotation.AuthenticationPrincipal Jwt jwt
+    ) {
+        if (jwt == null) throw new IllegalArgumentException("Требуется авторизация администратора.");
+        return ResponseEntity.ok(service.importWorkbook(file, snapshotDate, jwt.getSubject()));
     }
 
     @PostMapping("/api/admin/tilda/subjects")
