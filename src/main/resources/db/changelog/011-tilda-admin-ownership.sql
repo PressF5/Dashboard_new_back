@@ -5,9 +5,18 @@ ALTER TABLE tilda_statistics_snapshot
     ADD COLUMN uploaded_by BIGINT;
 
 UPDATE tilda_statistics_snapshot
-SET uploaded_by = (SELECT MIN(id) FROM admin_user)
+SET uploaded_by = (
+    SELECT MIN(admin.id)
+    FROM admin_user admin
+    JOIN admin_role role ON role.id = admin.role_id
+    WHERE role.code = 'TILDA_ADMIN'
+)
 WHERE uploaded_by IS NULL
-  AND EXISTS (SELECT 1 FROM admin_user);
+  AND EXISTS (
+    SELECT 1 FROM admin_user admin
+    JOIN admin_role role ON role.id = admin.role_id
+    WHERE role.code = 'TILDA_ADMIN'
+  );
 
 ALTER TABLE tilda_statistics_snapshot
     ADD CONSTRAINT fk_tilda_snapshot_uploaded_by
