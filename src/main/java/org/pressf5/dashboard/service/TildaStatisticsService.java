@@ -183,15 +183,13 @@ public class TildaStatisticsService {
                         throw new IllegalArgumentException("Некорректное количество просмотров для предмета «" + name + "» в строке " + (rowIndex + 1) + ".");
                     }
 
-                    TildaSubject subject = subjectRepository.findByPageUrlIgnoreCase(fileUrl)
-                        .or(() -> subjectRepository.findByNameIgnoreCase(name))
-                        .orElseGet(TildaSubject::new);
-
-                    subjectRepository.findByNameIgnoreCase(name).ifPresent(existing -> {
-                        if (subject.getId() == null || !existing.getId().equals(subject.getId())) {
-                            throw new IllegalArgumentException("Название «" + name + "» уже связано с другой страницей. Проверьте справочник и файл.");
-                        }
-                    });
+                    Optional<TildaSubject> subjectByUrl = subjectRepository.findByPageUrlIgnoreCase(fileUrl);
+                    Optional<TildaSubject> subjectByName = subjectRepository.findByNameIgnoreCase(name);
+                    if (subjectByUrl.isPresent() && subjectByName.isPresent()
+                        && !subjectByUrl.get().getId().equals(subjectByName.get().getId())) {
+                        throw new IllegalArgumentException("Название «" + name + "» и ссылка «" + fileUrl + "» уже относятся к разным предметам в справочнике.");
+                    }
+                    TildaSubject subject = subjectByUrl.or(() -> subjectByName).orElseGet(TildaSubject::new);
 
                     subject.setName(name);
                     subject.setPageUrl(fileUrl);
