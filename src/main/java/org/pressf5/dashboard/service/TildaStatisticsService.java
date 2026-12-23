@@ -188,7 +188,7 @@ public class TildaStatisticsService {
                 snapshot.setOriginalFilename(filename);
                 snapshot = snapshotRepository.save(snapshot);
 
-                itemRepository.deleteAllBySnapshot_Id(snapshot.getId());
+                itemRepository.deleteAllBySnapshotId(snapshot.getId());
                 List<TildaStatisticsItem> items = new ArrayList<>();
                 for (TildaSubject subject : activeSubjects) {
                     TildaStatisticsItem item = new TildaStatisticsItem();
