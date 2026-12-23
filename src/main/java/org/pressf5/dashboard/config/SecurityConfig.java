@@ -75,6 +75,10 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.POST, "/api/admin/imports")
                         .hasRole("STATISTICS_ADMIN")
 
+                        // Администрирование статистики Tilda
+                        .requestMatchers("/api/admin/tilda/**")
+                        .hasRole("TILDA_ADMIN")
+
                         // Импорт статистики публикаций
                         .requestMatchers(HttpMethod.POST, "/api/admin/publications/import")
                         .hasRole("PUBLICATIONS_ADMIN")
