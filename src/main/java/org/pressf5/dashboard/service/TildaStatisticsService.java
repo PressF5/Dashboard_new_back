@@ -154,6 +154,7 @@ public class TildaStatisticsService {
 
                 Map<Long, Long> imported = new LinkedHashMap<>();
                 Set<String> seenKeys = new HashSet<>();
+                Set<String> seenNames = new HashSet<>();
                 int displayOrder = 0;
 
                 for (int rowIndex = 1; rowIndex <= sheet.getLastRowNum(); rowIndex++) {
@@ -166,6 +167,9 @@ public class TildaStatisticsService {
                     if (name.isBlank()) throw new IllegalArgumentException("Не указано название предмета в строке " + (rowIndex + 1) + ".");
                     if (fileUrl.isBlank()) throw new IllegalArgumentException("Не указана ссылка для предмета «" + name + "» в строке " + (rowIndex + 1) + ".");
                     validateSubject(name, fileUrl);
+                    if (!seenNames.add(name.toLowerCase(Locale.ROOT))) {
+                        throw new IllegalArgumentException("Предмет «" + name + "» повторяется в файле (строка " + (rowIndex + 1) + ").");
+                    }
 
                     String duplicateKey = fileUrl.toLowerCase(Locale.ROOT);
                     if (!seenKeys.add(duplicateKey)) {
