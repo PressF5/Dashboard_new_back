@@ -8,6 +8,10 @@ import java.util.List;
 import java.util.Optional;
 
 public interface TildaStatisticsSnapshotRepository extends JpaRepository<TildaStatisticsSnapshot, Long> {
+    Optional<TildaStatisticsSnapshot> findByUploadedBy_IdAndSnapshotDate(Long uploadedById, LocalDate snapshotDate);
+    Optional<TildaStatisticsSnapshot> findTopByUploadedBy_IdOrderBySnapshotDateDesc(Long uploadedById);
+    List<TildaStatisticsSnapshot> findAllByUploadedBy_IdOrderBySnapshotDateDesc(Long uploadedById);
+
     Optional<TildaStatisticsSnapshot> findBySnapshotDate(LocalDate snapshotDate);
     Optional<TildaStatisticsSnapshot> findTopByOrderBySnapshotDateDesc();
     List<TildaStatisticsSnapshot> findAllByOrderBySnapshotDateDesc();
