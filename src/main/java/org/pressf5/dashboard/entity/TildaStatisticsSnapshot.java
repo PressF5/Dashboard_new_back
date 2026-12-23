@@ -4,7 +4,7 @@ import jakarta.persistence.*;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
-import org.hibernate.annotations.CreationTimestamp;
+import org.hibernate.annotations.UpdateTimestamp;
 
 import java.time.Instant;
 import java.time.LocalDate;
@@ -25,7 +25,7 @@ public class TildaStatisticsSnapshot {
     @Column(name = "original_filename", nullable = false, length = 255)
     private String originalFilename;
 
-    @CreationTimestamp
-    @Column(name = "uploaded_at", nullable = false, updatable = false)
+    @UpdateTimestamp
+    @Column(name = "uploaded_at", nullable = false)
     private Instant uploadedAt;
 }
