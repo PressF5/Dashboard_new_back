@@ -30,6 +30,12 @@ public class TildaStatisticsController {
         return service.getStatistics(date, jwt == null ? null : jwt.getSubject());
     }
 
+    @GetMapping("/api/admin/tilda/uploads")
+    public Object uploads(@AuthenticationPrincipal Jwt jwt) {
+        if (jwt == null) throw new IllegalArgumentException("Требуется авторизация администратора.");
+        return service.getUploads(jwt.getSubject());
+    }
+
     @PostMapping(value = "/api/admin/tilda/import", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ResponseEntity<?> upload(
         @RequestPart("file") MultipartFile file,
