@@ -12,7 +12,7 @@ public interface TildaStatisticsSnapshotRepository extends JpaRepository<TildaSt
     Optional<TildaStatisticsSnapshot> findTopByUploadedBy_IdOrderBySnapshotDateDesc(Long uploadedById);
     List<TildaStatisticsSnapshot> findAllByUploadedBy_IdOrderBySnapshotDateDesc(Long uploadedById);
 
-    Optional<TildaStatisticsSnapshot> findBySnapshotDate(LocalDate snapshotDate);
-    Optional<TildaStatisticsSnapshot> findTopByOrderBySnapshotDateDesc();
+    Optional<TildaStatisticsSnapshot> findTopBySnapshotDateOrderByUploadedAtDesc(LocalDate snapshotDate);
+    Optional<TildaStatisticsSnapshot> findTopByOrderBySnapshotDateDescUploadedAtDesc();
     List<TildaStatisticsSnapshot> findAllByOrderBySnapshotDateDesc();
 }
