@@ -19,7 +19,7 @@ public class TildaStatisticsController {
 
     @GetMapping("/api/tilda/dates")
     public Object dates(@AuthenticationPrincipal Jwt jwt) {
-        return service.getDates(jwt == null ? null : jwt.getSubject());
+        return service.getDates(ownerUsername(jwt));
     }
 
     @GetMapping("/api/tilda/statistics")
@@ -27,7 +27,7 @@ public class TildaStatisticsController {
         @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
         @AuthenticationPrincipal Jwt jwt
     ) {
-        return service.getStatistics(date, jwt == null ? null : jwt.getSubject());
+        return service.getStatistics(date, ownerUsername(jwt));
     }
 
     @GetMapping("/api/admin/tilda/uploads")
@@ -44,5 +44,10 @@ public class TildaStatisticsController {
     ) {
         if (jwt == null) throw new IllegalArgumentException("Требуется авторизация администратора.");
         return ResponseEntity.ok(service.importWorkbook(file, snapshotDate, jwt.getSubject()));
+    }
+    private String ownerUsername(Jwt jwt) {
+        return jwt != null && "TILDA_ADMIN".equals(jwt.getClaimAsString("role"))
+                ? jwt.getSubject()
+                : null;
     }
 }
