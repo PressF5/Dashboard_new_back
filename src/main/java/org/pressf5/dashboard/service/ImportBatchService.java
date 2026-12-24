@@ -32,6 +32,8 @@ public class ImportBatchService {
         ImportType type = switch (roleCode == null ? "" : roleCode) {
             case "STATISTICS_ADMIN" -> ImportType.STATISTICS;
             case "PUBLICATIONS_ADMIN" -> ImportType.PUBLICATIONS;
+            case "TILDA_ADMIN" -> ImportType.TILDA;
+            case "DISTANCE_ADMIN" -> ImportType.DISTANCE_LEARNING;
             default -> throw new IllegalArgumentException("Для этой роли история импорта недоступна.");
         };
 
@@ -59,6 +61,23 @@ public class ImportBatchService {
     }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void recordSuccess(
+            LocalDate snapshotDate,
+            String filename,
+            String username,
+            ImportType importType
+    ) {
+        ImportBatch batch = new ImportBatch();
+        batch.setSnapshotDate(snapshotDate);
+        batch.setOriginalFilename(normalizeFilename(filename));
+        batch.setStatus(ImportStatus.SUCCESS);
+        batch.setMessage("Импорт завершён.");
+        batch.setImportType(importType);
+        findUploader(username).ifPresent(batch::setUploadedBy);
+        importBatchRepository.save(batch);
+    }
+
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void recordFailure(
             LocalDate snapshotDate,
             String filename,
@@ -66,23 +85,31 @@ public class ImportBatchService {
             String username,
             ImportType importType
     ) {
-        ImportBatch batch = new ImportBatch();
-        batch.setSnapshotDate(snapshotDate);
-
-        if (filename != null && filename.length() > 255) {
-            filename = filename.substring(filename.length() - 255);
+        if (snapshotDate == null) {
+            throw new IllegalArgumentException("Для записи неудачного импорта требуется дата статистики.");
         }
 
-        batch.setOriginalFilename(filename);
+        ImportBatch batch = new ImportBatch();
+        batch.setSnapshotDate(snapshotDate);
+        batch.setOriginalFilename(normalizeFilename(filename));
         batch.setStatus(ImportStatus.FAILED);
         batch.setMessage(message);
         batch.setImportType(importType);
-
-        if (username != null && !username.isBlank()) {
-            adminUserRepository.findByUsernameIgnoreCase(username)
-                    .ifPresent(batch::setUploadedBy);
-        }
-
+        findUploader(username).ifPresent(batch::setUploadedBy);
         importBatchRepository.save(batch);
+    }
+
+    private java.util.Optional<AdminUser> findUploader(String username) {
+        if (username == null || username.isBlank()) {
+            return java.util.Optional.empty();
+        }
+        return adminUserRepository.findByUsernameIgnoreCase(username);
+    }
+
+    private String normalizeFilename(String filename) {
+        if (filename == null || filename.isBlank()) {
+            return null;
+        }
+        return filename.length() > 255 ? filename.substring(filename.length() - 255) : filename;
     }
 }
