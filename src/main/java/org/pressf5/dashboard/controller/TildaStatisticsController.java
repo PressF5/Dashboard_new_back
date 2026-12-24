@@ -1,6 +1,9 @@
 package org.pressf5.dashboard.controller;
 
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.pressf5.dashboard.entity.ImportType;
+import org.pressf5.dashboard.service.ImportBatchService;
 import org.pressf5.dashboard.service.TildaStatisticsService;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.MediaType;
@@ -14,8 +17,10 @@ import java.time.LocalDate;
 
 @RestController
 @RequiredArgsConstructor
+@Slf4j
 public class TildaStatisticsController {
     private final TildaStatisticsService service;
+    private final ImportBatchService importBatchService;
 
     @GetMapping("/api/tilda/dates")
     public Object dates(@AuthenticationPrincipal Jwt jwt) {
@@ -43,8 +48,49 @@ public class TildaStatisticsController {
         @AuthenticationPrincipal Jwt jwt
     ) {
         if (jwt == null) throw new IllegalArgumentException("Требуется авторизация администратора.");
-        return ResponseEntity.ok(service.importWorkbook(file, snapshotDate, jwt.getSubject()));
+
+        Object result;
+        try {
+            result = service.importWorkbook(file, snapshotDate, jwt.getSubject());
+        } catch (RuntimeException ex) {
+            recordFailure(snapshotDate, file, ex, jwt);
+            throw ex;
+        }
+
+        try {
+            importBatchService.recordSuccess(
+                snapshotDate,
+                file == null ? null : file.getOriginalFilename(),
+                jwt.getSubject(),
+                ImportType.TILDA
+            );
+        } catch (RuntimeException auditException) {
+            log.error("Не удалось сохранить запись об успешном импорте Tilda для {}", jwt.getSubject(), auditException);
+        }
+
+        return ResponseEntity.ok(result);
     }
+
+    private void recordFailure(LocalDate snapshotDate, MultipartFile file, RuntimeException exception, Jwt jwt) {
+        if (snapshotDate == null) return;
+
+        String message = exception.getMessage() == null ? "Неизвестная ошибка импорта." : exception.getMessage();
+        if (message.length() > 1800) message = message.substring(0, 1800);
+
+        try {
+            importBatchService.recordFailure(
+                snapshotDate,
+                file == null ? null : file.getOriginalFilename(),
+                message,
+                jwt.getSubject(),
+                ImportType.TILDA
+            );
+        } catch (RuntimeException auditException) {
+            exception.addSuppressed(auditException);
+            log.error("Не удалось сохранить запись о неудачном импорте Tilda для {}", jwt.getSubject(), auditException);
+        }
+    }
+
     private String ownerUsername(Jwt jwt) {
         return jwt != null && "TILDA_ADMIN".equals(jwt.getClaimAsString("role"))
                 ? jwt.getSubject()
