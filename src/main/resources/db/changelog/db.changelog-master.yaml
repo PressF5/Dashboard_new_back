@@ -32,3 +32,6 @@ databaseChangeLog:
 
   - include:
       file: db/changelog/011-tilda-admin-ownership.sql
+
+  - include:
+      file: db/changelog/012-distance-learning-statistics.sql
