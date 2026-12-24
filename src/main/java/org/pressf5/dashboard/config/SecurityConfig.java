@@ -79,6 +79,10 @@ public class SecurityConfig {
                         .requestMatchers("/api/admin/tilda/**")
                         .hasRole("TILDA_ADMIN")
 
+                        // Администрирование статистики дистанционного обучения
+                        .requestMatchers("/api/admin/distance-learning/**")
+                        .hasRole("DISTANCE_ADMIN")
+
                         // Импорт статистики публикаций
                         .requestMatchers(HttpMethod.POST, "/api/admin/publications/import")
                         .hasRole("PUBLICATIONS_ADMIN")
