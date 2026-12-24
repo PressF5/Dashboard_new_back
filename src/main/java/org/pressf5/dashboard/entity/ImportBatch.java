@@ -46,5 +46,13 @@ public class ImportBatch {
 
     @Column(name = "spo_organizations_read", nullable = false)
     private Integer spoOrganizationsRead = 0;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "uploaded_by")
+    private AdminUser uploadedBy;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "import_type", length = 30)
+    private ImportType importType;
 }
 
