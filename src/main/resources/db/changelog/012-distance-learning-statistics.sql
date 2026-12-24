@@ -17,6 +17,7 @@ CREATE TABLE distance_learning_metric (
     section_code VARCHAR(30) NOT NULL,
     parent_key VARCHAR(180),
     label VARCHAR(1000) NOT NULL,
+    note VARCHAR(1000),
     metric_value NUMERIC(18, 4),
     display_order INTEGER NOT NULL,
     CONSTRAINT uk_distance_learning_snapshot_metric UNIQUE (snapshot_id, metric_key)
