@@ -186,7 +186,7 @@ public class TildaStatisticsService {
                     subject.setName(name);
                     subject.setPageUrl(fileUrl);
                     subject.setActive(true);
-                    if (subject.getDisplayOrder() == null || subject.getId() == null) subject.setDisplayOrder(displayOrder);
+                    subject.setDisplayOrder(displayOrder);
                     subject = subjectRepository.save(subject);
                     imported.put(subject.getId(), views);
                     displayOrder++;
