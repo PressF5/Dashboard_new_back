@@ -41,3 +41,6 @@ databaseChangeLog:
 
   - include:
       file: db/changelog/014-tilda-snapshot-metadata.sql
+
+  - include:
+      file: db/changelog/015-backfill-tilda-distance-import-history.sql
