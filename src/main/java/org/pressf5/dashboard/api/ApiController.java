@@ -6,6 +6,9 @@ import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.pressf5.dashboard.entity.ImportType;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.time.LocalDate;
@@ -47,12 +50,13 @@ public class ApiController {
     }
 
     @PostMapping(value = "/admin/imports", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-    public ResponseEntity<?> upload(@RequestPart("file") MultipartFile file, @RequestParam("snapshotDate") @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate snapshotDate) {
+    public ResponseEntity<?> upload(@RequestPart("file") MultipartFile file, @RequestParam("snapshotDate") @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate snapshotDate, @AuthenticationPrincipal Jwt jwt) {
         try {
             return ResponseEntity.ok(
                     excelImportService.importWorkbook(
                             file,
-                            snapshotDate
+                            snapshotDate,
+                            jwt.getSubject()
                     )
             );
 
@@ -75,7 +79,9 @@ public class ApiController {
                     importBatchService.recordFailure(
                             snapshotDate,
                             filename,
-                            message
+                            message,
+                            jwt == null ? null : jwt.getSubject(),
+                            ImportType.STATISTICS
                     );
                 } catch (RuntimeException loggingException) {
                     ex.addSuppressed(loggingException);
@@ -104,9 +110,10 @@ public class ApiController {
             @RequestPart("file") MultipartFile file,
             @RequestParam("snapshotDate")
             @DateTimeFormat(iso = DateTimeFormat.ISO.DATE)
-            LocalDate snapshotDate) {
+            LocalDate snapshotDate,
+            @AuthenticationPrincipal Jwt jwt) {
         try {
-            return ResponseEntity.ok(publicationImportService.importWorkbook(file, snapshotDate));
+            return ResponseEntity.ok(publicationImportService.importWorkbook(file, snapshotDate, jwt.getSubject()));
         } catch (RuntimeException ex) {
             if (snapshotDate != null) {
                 String filename = file == null
@@ -125,7 +132,9 @@ public class ApiController {
                     importBatchService.recordFailure(
                             snapshotDate,
                             filename,
-                            "Публикации: " + message
+                            message,
+                            jwt == null ? null : jwt.getSubject(),
+                            ImportType.PUBLICATIONS
                     );
                 } catch (RuntimeException loggingException) {
                     ex.addSuppressed(loggingException);
@@ -137,8 +146,11 @@ public class ApiController {
     }
 
     @GetMapping("/admin/imports")
-    public Object importHistory() {
-        return importBatchService.getHistory();
+    public Object importHistory(@AuthenticationPrincipal Jwt jwt) {
+        if (jwt == null) {
+            throw new IllegalArgumentException("Требуется авторизация администратора.");
+        }
+        return importBatchService.getHistory(jwt.getSubject(), jwt.getClaimAsString("role"));
     }
 
     @GetMapping("/health")
