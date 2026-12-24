@@ -29,11 +29,13 @@ public class PublicationImportService {
     private final PublicationMsuStatisticsRepository publicationMsuStatisticsRepository;
     private final PublicationMsuRepository publicationMsuRepository;
     private final PublicationMsuSourceCodeRepository publicationMsuSourceCodeRepository;
+    private final org.pressf5.dashboard.repository.AdminUserRepository adminUserRepository;
 
     @Transactional
     public Map<String, Object> importWorkbook(
             MultipartFile upload,
-            LocalDate snapshotDate
+            LocalDate snapshotDate,
+            String username
     ) {
         if (snapshotDate == null) {
             throw new IllegalArgumentException("Выберите дату статистики.");
@@ -92,6 +94,10 @@ public class PublicationImportService {
                 DataFormatter dataFormatter = new DataFormatter(Locale.ROOT);
 
                 ImportBatch batch = new ImportBatch();
+                org.pressf5.dashboard.entity.AdminUser uploader = adminUserRepository.findByUsernameIgnoreCase(username)
+                        .orElseThrow(() -> new IllegalArgumentException("Администратор не найден."));
+                batch.setUploadedBy(uploader);
+                batch.setImportType(ImportType.PUBLICATIONS);
                 batch.setSnapshotDate(snapshotDate);
                 batch.setOriginalFilename(filename);
                 batch.setStatus(ImportStatus.PROCESSING);
