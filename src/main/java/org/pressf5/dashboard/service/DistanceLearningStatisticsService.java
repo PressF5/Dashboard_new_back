@@ -83,6 +83,7 @@ public class DistanceLearningStatisticsService {
             item.put("key", metric.getMetricKey());
             item.put("parentKey", metric.getParentKey());
             item.put("label", metric.getLabel());
+            item.put("note", metric.getNote());
             item.put("value", metric.getValue());
             item.put("order", metric.getDisplayOrder());
             grouped.computeIfAbsent(metric.getSectionCode(), ignored -> new ArrayList<>()).add(item);
@@ -146,6 +147,7 @@ public class DistanceLearningStatisticsService {
                 metric.setSectionCode(row.sectionCode());
                 metric.setParentKey(row.parentKey());
                 metric.setLabel(row.label());
+                metric.setNote(row.note());
                 metric.setValue(row.value());
                 metric.setDisplayOrder(row.order());
                 entities.add(metric);
@@ -182,6 +184,7 @@ public class DistanceLearningStatisticsService {
             String rawLabel = formatter.formatCellValue(row.getCell(0), evaluator);
             String label = normalize(rawLabel);
             String rawValue = normalize(formatter.formatCellValue(row.getCell(1), evaluator));
+            String note = normalize(formatter.formatCellValue(row.getCell(2), evaluator));
             if (label.isBlank()) continue;
 
             String normalizedLabel = label.toLowerCase(Locale.ROOT);
@@ -205,7 +208,7 @@ public class DistanceLearningStatisticsService {
             boolean indented = !rawLabel.isEmpty() && Character.isWhitespace(rawLabel.charAt(0));
             String parentKey = indented ? activeParent : null;
 
-            result.add(new ParsedMetric(key, section, parentKey, label, value, order++));
+            result.add(new ParsedMetric(key, section, parentKey, label, value, note.isBlank() ? null : note, order++));
 
             if (label.endsWith(":") || normalizedLabel.contains("в том числе:")) {
                 activeParent = key;
@@ -246,5 +249,5 @@ public class DistanceLearningStatisticsService {
         return value == null ? "" : value.replace('\u00a0', ' ').trim().replaceAll("\\s+", " ");
     }
 
-    private record ParsedMetric(String key, String sectionCode, String parentKey, String label, BigDecimal value, int order) {}
+    private record ParsedMetric(String key, String sectionCode, String parentKey, String label, BigDecimal value, String note, int order) {}
 }
