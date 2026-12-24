@@ -19,7 +19,7 @@ public class DistanceLearningController {
 
     @GetMapping("/api/distance-learning/dates")
     public Object dates(@AuthenticationPrincipal Jwt jwt) {
-        return service.getDates(jwt == null ? null : jwt.getSubject());
+        return service.getDates(ownerUsername(jwt));
     }
 
     @GetMapping("/api/distance-learning/statistics")
@@ -27,7 +27,7 @@ public class DistanceLearningController {
         @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
         @AuthenticationPrincipal Jwt jwt
     ) {
-        return service.getStatistics(date, jwt == null ? null : jwt.getSubject());
+        return service.getStatistics(date, ownerUsername(jwt));
     }
 
     @GetMapping("/api/admin/distance-learning/uploads")
@@ -44,5 +44,10 @@ public class DistanceLearningController {
     ) {
         if (jwt == null) throw new IllegalArgumentException("Требуется авторизация администратора.");
         return ResponseEntity.ok(service.importWorkbook(file, snapshotDate, jwt.getSubject()));
+    }
+    private String ownerUsername(Jwt jwt) {
+        return jwt != null && "DISTANCE_ADMIN".equals(jwt.getClaimAsString("role"))
+            ? jwt.getSubject()
+            : null;
     }
 }
