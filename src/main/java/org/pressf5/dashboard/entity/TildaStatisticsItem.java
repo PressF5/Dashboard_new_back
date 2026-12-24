@@ -31,4 +31,13 @@ public class TildaStatisticsItem {
 
     @Column(name = "views", nullable = false)
     private Long views;
+
+    @Column(name = "snapshot_subject_name", nullable = false, length = 200)
+    private String snapshotSubjectName;
+
+    @Column(name = "snapshot_page_url", nullable = false, length = 500)
+    private String snapshotPageUrl;
+
+    @Column(name = "snapshot_display_order", nullable = false)
+    private Integer snapshotDisplayOrder = 0;
 }
