@@ -1,7 +1,10 @@
 package org.pressf5.dashboard.service;
 
 import lombok.AllArgsConstructor;
+import org.pressf5.dashboard.entity.AdminUser;
 import org.pressf5.dashboard.entity.ImportBatch;
+import org.pressf5.dashboard.entity.ImportType;
+import org.pressf5.dashboard.repository.AdminUserRepository;
 import org.pressf5.dashboard.repository.ImportBatchRepository;
 import org.pressf5.dashboard.status.ImportStatus;
 import org.springframework.stereotype.Service;
@@ -18,10 +21,25 @@ import java.util.Map;
 public class ImportBatchService {
 
     private final ImportBatchRepository importBatchRepository;
+    private final AdminUserRepository adminUserRepository;
 
     @Transactional(readOnly = true)
-    public List<Map<String, Object>> getHistory() {
-        return importBatchRepository.findTop100ByOrderByUploadedAtDesc()
+    public List<Map<String, Object>> getHistory(String username, String roleCode) {
+        if (username == null || username.isBlank()) {
+            throw new IllegalArgumentException("Не удалось определить администратора.");
+        }
+
+        ImportType type = switch (roleCode == null ? "" : roleCode) {
+            case "STATISTICS_ADMIN" -> ImportType.STATISTICS;
+            case "PUBLICATIONS_ADMIN" -> ImportType.PUBLICATIONS;
+            default -> throw new IllegalArgumentException("Для этой роли история импорта недоступна.");
+        };
+
+        AdminUser uploader = adminUserRepository.findByUsernameIgnoreCase(username)
+                .orElseThrow(() -> new IllegalArgumentException("Администратор не найден."));
+
+        return importBatchRepository
+                .findTop100ByUploadedBy_IdAndImportTypeOrderByUploadedAtDesc(uploader.getId(), type)
                 .stream()
                 .map(batch -> {
                     Map<String, Object> result = new LinkedHashMap<>();
@@ -34,6 +52,7 @@ public class ImportBatchService {
                     result.put("schools_read", batch.getSchoolsRead());
                     result.put("created_or_updated_msu", batch.getCreatedOrUpdatedMsu());
                     result.put("spo_organizations_read", batch.getSpoOrganizationsRead());
+                    result.put("import_type", batch.getImportType());
                     return result;
                 })
                 .toList();
@@ -43,10 +62,11 @@ public class ImportBatchService {
     public void recordFailure(
             LocalDate snapshotDate,
             String filename,
-            String message
+            String message,
+            String username,
+            ImportType importType
     ) {
         ImportBatch batch = new ImportBatch();
-
         batch.setSnapshotDate(snapshotDate);
 
         if (filename != null && filename.length() > 255) {
@@ -56,6 +76,12 @@ public class ImportBatchService {
         batch.setOriginalFilename(filename);
         batch.setStatus(ImportStatus.FAILED);
         batch.setMessage(message);
+        batch.setImportType(importType);
+
+        if (username != null && !username.isBlank()) {
+            adminUserRepository.findByUsernameIgnoreCase(username)
+                    .ifPresent(batch::setUploadedBy);
+        }
 
         importBatchRepository.save(batch);
     }
