@@ -73,7 +73,7 @@ public class ImportBatchService {
         batch.setStatus(ImportStatus.SUCCESS);
         batch.setMessage("Импорт завершён.");
         batch.setImportType(importType);
-        findUploader(username).ifPresent(batch::setUploadedBy);
+        batch.setUploadedBy(findUploader(username));
         importBatchRepository.save(batch);
     }
 
@@ -99,11 +99,12 @@ public class ImportBatchService {
         importBatchRepository.save(batch);
     }
 
-    private java.util.Optional<AdminUser> findUploader(String username) {
+    private AdminUser findUploader(String username) {
         if (username == null || username.isBlank()) {
-            return java.util.Optional.empty();
+            throw new IllegalArgumentException("Не удалось определить администратора импорта.");
         }
-        return adminUserRepository.findByUsernameIgnoreCase(username);
+        return adminUserRepository.findByUsernameIgnoreCase(username)
+                .orElseThrow(() -> new IllegalArgumentException("Администратор импорта не найден."));
     }
 
     private String normalizeFilename(String filename) {
