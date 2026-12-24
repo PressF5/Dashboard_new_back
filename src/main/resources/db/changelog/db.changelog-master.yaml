@@ -35,3 +35,6 @@ databaseChangeLog:
 
   - include:
       file: db/changelog/012-distance-learning-statistics.sql
+
+  - include:
+      file: db/changelog/013-import-batch-ownership.sql
