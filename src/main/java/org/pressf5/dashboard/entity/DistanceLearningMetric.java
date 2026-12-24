@@ -35,6 +35,9 @@ public class DistanceLearningMetric {
     @Column(name = "label", nullable = false, length = 1000)
     private String label;
 
+    @Column(name = "note", length = 1000)
+    private String note;
+
     @Column(name = "metric_value", precision = 18, scale = 4)
     private BigDecimal value;
 
