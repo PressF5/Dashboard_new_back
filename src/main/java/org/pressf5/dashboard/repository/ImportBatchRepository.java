@@ -10,5 +10,5 @@ import java.util.List;
 @Repository
 public interface ImportBatchRepository extends JpaRepository<ImportBatch, Long> {
 
-    List<ImportBatch> findTop100ByOrderByUploadedAtDesc();
+    List<ImportBatch> findTop100ByUploadedBy_IdAndImportTypeOrderByUploadedAtDesc(Long uploadedById, org.pressf5.dashboard.entity.ImportType importType);
 }
