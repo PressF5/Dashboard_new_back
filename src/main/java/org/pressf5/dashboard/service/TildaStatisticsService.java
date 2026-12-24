@@ -46,7 +46,7 @@ public class TildaStatisticsService {
         return snapshotRepository.findAllByUploadedBy_IdOrderBySnapshotDateDesc(uploader.getId()).stream()
             .map(snapshot -> {
                 List<TildaStatisticsItem> items = itemRepository
-                    .findAllBySnapshot_IdOrderBySubject_DisplayOrderAscSubject_NameAsc(snapshot.getId());
+                    .findSnapshotItems(snapshot.getId());
                 Map<String, Object> row = new LinkedHashMap<>();
                 row.put("snapshotDate", snapshot.getSnapshotDate().toString());
                 row.put("fileName", snapshot.getOriginalFilename());
@@ -82,8 +82,8 @@ public class TildaStatisticsService {
             .map(item -> {
                 Map<String, Object> row = new LinkedHashMap<>();
                 row.put("subjectId", item.getSubject().getId());
-                row.put("name", item.getSubject().getName());
-                row.put("pageUrl", item.getSubject().getPageUrl());
+                row.put("name", item.getSnapshotSubjectName());
+                row.put("pageUrl", item.getSnapshotPageUrl());
                 row.put("views", item.getViews());
                 return row;
             }).toList();
@@ -211,6 +211,9 @@ public class TildaStatisticsService {
                     item.setSnapshot(snapshot);
                     item.setSubject(subject);
                     item.setViews(entry.getValue());
+                    item.setSnapshotSubjectName(subject.getName());
+                    item.setSnapshotPageUrl(subject.getPageUrl());
+                    item.setSnapshotDisplayOrder(subject.getDisplayOrder() == null ? 0 : subject.getDisplayOrder());
                     items.add(item);
                 }
                 itemRepository.saveAll(items);
