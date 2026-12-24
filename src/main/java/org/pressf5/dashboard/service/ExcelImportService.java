@@ -41,9 +41,10 @@ public class ExcelImportService {
     private final ImportLockRepository importLockRepository;
     private final SnapshotMetricDefinitionRepository snapshotMetricDefinitionRepository;
     private final ExcelWorkbookValidator workbookValidator;
+    private final AdminUserRepository adminUserRepository;
 
     @Transactional
-    public Map<String, Object> importWorkbook(MultipartFile upload, LocalDate snapshotDate) {
+    public Map<String, Object> importWorkbook(MultipartFile upload, LocalDate snapshotDate, String username) {
         if (snapshotDate == null) {
             throw new IllegalArgumentException("Выберите дату статистики.");
         }
@@ -131,6 +132,10 @@ public class ExcelImportService {
                  * 4. Создаём запись импорта.
                  */
                 ImportBatch batch = new ImportBatch();
+                AdminUser uploader = adminUserRepository.findByUsernameIgnoreCase(username)
+                        .orElseThrow(() -> new IllegalArgumentException("Администратор не найден."));
+                batch.setUploadedBy(uploader);
+                batch.setImportType(ImportType.STATISTICS);
                 batch.setSnapshotDate(snapshotDate);
                 batch.setOriginalFilename(filename);
                 batch.setStatus(ImportStatus.PROCESSING);
