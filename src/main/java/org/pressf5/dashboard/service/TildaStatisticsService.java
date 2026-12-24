@@ -77,7 +77,7 @@ public class TildaStatisticsService {
         }
 
         List<Map<String, Object>> metrics = itemRepository
-            .findAllBySnapshot_IdOrderBySubject_DisplayOrderAscSubject_NameAsc(snapshot.getId())
+            .findSnapshotItems(snapshot.getId())
             .stream()
             .map(item -> {
                 Map<String, Object> row = new LinkedHashMap<>();
