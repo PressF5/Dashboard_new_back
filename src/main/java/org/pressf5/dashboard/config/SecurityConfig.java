@@ -91,9 +91,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/api/admin/imports")
                         .hasAnyRole(
                                 "STATISTICS_ADMIN",
-                                "PUBLICATIONS_ADMIN",
-                                "TILDA_ADMIN",
-                                "DISTANCE_ADMIN"
+                                "PUBLICATIONS_ADMIN"
                         )
 
                         // Остальные административные маршруты
