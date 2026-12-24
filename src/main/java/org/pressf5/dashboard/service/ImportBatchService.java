@@ -95,7 +95,7 @@ public class ImportBatchService {
         batch.setStatus(ImportStatus.FAILED);
         batch.setMessage(message);
         batch.setImportType(importType);
-        findUploader(username).ifPresent(batch::setUploadedBy);
+        batch.setUploadedBy(findUploader(username));
         importBatchRepository.save(batch);
     }
 
